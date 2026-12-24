@@ -1,5 +1,6 @@
-param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest)
+param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6")
 $ErrorActionPreference='Stop'
+if($LoadTest){if($ShortHoldTest){throw "Không dùng TTL ngắn cho k6."};$IncludeBooking=$true}
 if($ShortHoldTest){if($RealDatabase){throw "Chế độ hết hạn ngắn chỉ dành cho bộ nhớ kiểm thử."};$IncludeBooking=$true}
 if($IncludeBooking){$IncludeShowtime=$true}
 if($IncludeShowtime){$IncludeCinema=$true;$IncludeMovies=$true}
@@ -9,6 +10,7 @@ function Get-Port {$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0
 $ap=Get-Port;$gp=Get-Port;$fp=Get-Port;$mp=Get-Port;$cp=Get-Port;$sp=Get-Port;$bp=Get-Port
 $auth="http://127.0.0.1:$ap";$gateway="http://127.0.0.1:$gp";$front="http://127.0.0.1:$fp";$movie="http://127.0.0.1:$mp";$cinema="http://127.0.0.1:$cp";$showtime="http://127.0.0.1:$sp";$booking="http://127.0.0.1:$bp"
 $env:ASPNETCORE_ENVIRONMENT='Development'
+$env:Logging__LogLevel__Yarp="Warning";$env:Logging__LogLevel__System__Net__Http__HttpClient="Warning"
 $env:Secrets__Jwt=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
 $env:Service__Name='auth'
 $env:Service__RequireDatabase=if($RealDatabase){'true'}else{'false'}
@@ -284,6 +286,28 @@ try{
   if($r.status -ne 'EXPIRED' -or $r.version -ne 1){throw 'Đơn hết hạn chưa cập nhật trạng thái/phiên bản.'}
   $map=Call GET $path 200;if(($map|Where-Object seatId -eq $seat).status -ne 'AVAILABLE'){throw 'Ghế hết hạn chưa được nhả.'}
   Call POST '/api/v1/bookings/hold' 200 $holdInput $admin.accessToken $gateway 'expiry-2'|Out-Null
+ }
+ if($LoadTest){
+  $targetSeat=$standard[0].seatId
+  $map=Call GET $path 200
+  if(($map|Where-Object seatId -eq $targetSeat).status -ne 'AVAILABLE'){throw 'Ghế kiểm thử k6 không trống.'}
+  $tokenFile=Join-Path $root '.local-backup\sprint-4.4\k6-test-tokens.json'
+  function Base64Url([byte[]]$b){return [Convert]::ToBase64String($b).TrimEnd('=').Replace('+','-').Replace('/','_')}
+  $h=Base64Url ([Text.Encoding]::UTF8.GetBytes('{"alg":"HS256","typ":"JWT"}'))
+  $key=[Text.Encoding]::UTF8.GetBytes($env:Secrets__Jwt)
+  $tokens=@(1..500|ForEach-Object{
+   $claim=ConvertTo-Json -Compress @{sub=[Guid]::NewGuid().ToString();role='CUSTOMER';email="load-$_@example.test";iss='CinemaBooking';aud='CinemaBooking.Api';exp=[DateTimeOffset]::UtcNow.AddMinutes(10).ToUnixTimeSeconds();jti=[Guid]::NewGuid().ToString()}
+   $payload=Base64Url ([Text.Encoding]::UTF8.GetBytes($claim))
+   $input="$h.$payload";$mac=[Security.Cryptography.HMACSHA256]::new($key);try{$sig=Base64Url ($mac.ComputeHash([Text.Encoding]::UTF8.GetBytes($input)));"$input.$sig"}finally{$mac.Dispose()}
+  })
+  try{
+   [IO.File]::WriteAllText($tokenFile,(ConvertTo-Json -InputObject $tokens -Compress),[Text.UTF8Encoding]::new($false))
+   $env:BASE_URL=$gateway;$env:SHOWTIME_ID=$bookable.id;$env:SEAT_ID=$targetSeat;$env:RUN_TAG=$tag;$env:TOKEN_FILE=$tokenFile;$env:K6_NO_USAGE_REPORT='true'
+   & $K6Exe run --quiet --log-output=none (Join-Path $root 'tests-k6\hold-race.js')
+   $k6Exit=$LASTEXITCODE;try{$health=Invoke-WebRequest "$gateway/gateway-health" -TimeoutSec 3 -SkipHttpErrorCheck;Write-Host "Gateway after load: HTTP $($health.StatusCode)"}catch{Write-Host "Gateway after load: unreachable"};if($k6Exit -ne 0){throw "K6 load test failed ($k6Exit)."}
+   $after=Call GET $path 200;if(($after|Where-Object seatId -eq $targetSeat).status -ne 'HELD'){throw 'Không có đúng ghế giữ thành công sau tải.'}
+   $script:passed++;Write-Host 'PASS k6 500 requests: exactly 1 hold / 499 conflicts and no unexpected errors'
+  }finally{if(Test-Path -LiteralPath $tokenFile){Remove-Item -LiteralPath $tokenFile -Force}}
  }
  Write-Host "PASSED $passed HTTP checks. Storage: $(if($RealDatabase){'isolated PostgreSQL'}else{'test memory only'})."
 }finally{

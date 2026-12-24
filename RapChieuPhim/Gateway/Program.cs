@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 var builder=WebApplication.CreateBuilder(args);
+// Allow a burst of new TCP connections during seat contention.
+builder.WebHost.UseSockets(o=>o.Backlog=2048);
 var key=builder.Configuration["Secrets:Jwt"];
 if(Encoding.UTF8.GetByteCount(key??"")<32||key!.StartsWith("replace-",StringComparison.OrdinalIgnoreCase))key=Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>{

@@ -48,17 +48,19 @@ public sealed class BookingEndpoints(IBookingRepository repo,ISeatLocks locks,Bo
   if(channel=="COUNTER"&&!p.IsInRole("STAFF")&&!p.IsInRole("ADMIN"))throw new BusinessException(403,"FORBIDDEN","Chỉ nhân viên hoặc quản trị được bán tại quầy.");
   ids=ids.OrderBy(x=>x).ToArray();var hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{input.ShowtimeId:N}:{channel}:{string.Join(',',ids)}")));
   await repo.Expire();var prior=await repo.Idempotent(user,key,hash);if(prior is not null)return prior;
-  var d=await Details(input.ShowtimeId);if(d.Show.StartsAt<DateTimeOffset.UtcNow+HoldTime)throw Closed();
-  if(channel=="COUNTER"&&p.IsInRole("STAFF")&&(await catalog.Room(d.Show.AuditoriumId)).CinemaId.ToString()!=p.FindFirstValue("cinemaId"))throw new BusinessException(403,"WRONG_CINEMA","Nhân viên không thuộc rạp của suất chiếu.");
-  var selected=d.Seats.Where(s=>ids.Contains(s.Id)).ToArray();if(selected.Length!=ids.Length)throw Invalid();
-  foreach(var s in selected.Where(s=>s.SeatType=="COUPLE"))if(s.PairId is null||selected.Count(x=>x.PairId==s.PairId)!=2)throw new BusinessException(400,"COUPLE_REQUIRED","Cần giữ đủ cặp ghế đôi.");
   var id=Guid.NewGuid();var expiry=DateTimeOffset.UtcNow+HoldTime;
-  if(!await locks.Acquire(d.Show.Id,id,ids,HoldTime)){prior=await repo.Idempotent(user,key,hash);return prior??throw new BusinessException(409,"SEAT_UNAVAILABLE","Một hoặc nhiều ghế đã được giữ.");}
+  // Giành khóa nguyên tử sớm: chỉ người thắng kiểm tra danh mục liên dịch vụ.
+  // Mọi trường hợp kiểm tra dữ liệu thất bại đều nhả đúng khóa UUID trong catch.
+  if(!await locks.Acquire(input.ShowtimeId,id,ids,HoldTime)){prior=await repo.Idempotent(user,key,hash);return prior??throw new BusinessException(409,"SEAT_UNAVAILABLE","Một hoặc nhiều ghế đã được giữ.");}
   try{
+   var d=await Details(input.ShowtimeId);if(d.Show.StartsAt<expiry||expiry<=DateTimeOffset.UtcNow)throw Closed();
+   if(channel=="COUNTER"&&p.IsInRole("STAFF")&&(await catalog.Room(d.Show.AuditoriumId)).CinemaId.ToString()!=p.FindFirstValue("cinemaId"))throw new BusinessException(403,"WRONG_CINEMA","Nhân viên không thuộc rạp của suất chiếu.");
+   var selected=d.Seats.Where(s=>ids.Contains(s.Id)).ToArray();if(selected.Length!=ids.Length)throw Invalid();
+   foreach(var s in selected.Where(s=>s.SeatType=="COUPLE"))if(s.PairId is null||selected.Count(x=>x.PairId==s.PairId)!=2)throw new BusinessException(400,"COUPLE_REQUIRED","Cần giữ đủ cặp ghế đôi.");
    var items=selected.Select(s=>new BookingItem(Guid.NewGuid(),s.Id,s.Label,d.Prices[s.Id])).ToArray();
    var result=await repo.Hold(new Reservation(id,user,d.Show.Id,"HELD",items.Sum(x=>x.LockedPrice),expiry,0,items),channel,key,hash);
    if(result.Id!=id)await locks.Release(d.Show.Id,id,ids);return result;
-  }catch{await locks.Release(d.Show.Id,id,ids);throw;}
+  }catch{await locks.Release(input.ShowtimeId,id,ids);throw;}
  }
  async Task<Reservation> Find(Guid user,Guid id){await repo.Expire();return await repo.Find(user,id)??throw new BusinessException(404,"BOOKING_NOT_FOUND","Không tìm thấy đơn của bạn.");}
  async Task Cancel(Guid user,Guid id){await repo.Expire();var r=await repo.Cancel(user,id);await locks.Release(r.ShowtimeId,r.Id,r.Items.Select(x=>x.SeatId).ToArray());}
