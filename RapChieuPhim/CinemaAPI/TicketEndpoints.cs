@@ -74,6 +74,11 @@ public static class TicketEndpoints{
   app.UseAuthentication();app.UseAuthorization();
   app.MapPost("/api/v1/checkin",async(CheckinInput input,ClaimsPrincipal p,ITicketRepository r,TicketSigning signer)=>Results.Ok(await Checkin(input,p,r,signer))).RequireAuthorization(p=>p.RequireRole("STAFF","ADMIN"));
   app.MapGet("/internal/tickets/{id:guid}/{kind}",async(Guid id,string kind,HttpContext ctx,ITicketRepository r)=>{if(!SagaDispatcher.VerifySecret(app.Configuration["Secrets:InternalService"],ctx.Request.Headers["X-Cinema-Internal"]))return Results.StatusCode(403);var t=await r.FindAny(id);if(t is null)return Results.NotFound();return kind switch{"qr"=>Results.File(TicketDocument.Qr(t),"image/png"),"pdf"=>Results.File(TicketDocument.Pdf(t),"application/pdf"),_=>Results.NotFound()};});
+  var refunds=app.MapGroup("/internal/tickets/refunds");
+  bool Internal(HttpContext ctx)=>SagaDispatcher.VerifySecret(app.Configuration["Secrets:InternalService"],ctx.Request.Headers["X-Cinema-Internal"]);
+  refunds.MapPost("/{id:guid}/check",async(Guid id,RefundLock input,HttpContext ctx,ITicketRepository repo)=>Internal(ctx)?Results.Ok(await repo.Refundable(id,input.UserId,input.ExpectedCount)):Results.StatusCode(403));
+  refunds.MapPost("/{id:guid}/lock",async(Guid id,RefundLock input,HttpContext ctx,ITicketRepository repo)=>{if(!Internal(ctx))return Results.StatusCode(403);await repo.LockRefund(id,input);return Results.NoContent();});
+  refunds.MapPost("/{id:guid}/unlock",async(Guid id,RefundLock input,HttpContext ctx,ITicketRepository repo)=>{if(!Internal(ctx))return Results.StatusCode(403);await repo.UnlockRefund(id,input);return Results.NoContent();});
   var g=app.MapGroup("/api/v1/tickets").RequireAuthorization();
   g.MapGet("/by-reservation/{id:guid}",async(Guid id,ClaimsPrincipal p,ITicketRepository r)=>Results.Ok((await r.List(User(p),id)).Select(TicketInfo.From)));
   g.MapGet("/{id:guid}",async(Guid id,ClaimsPrincipal p,ITicketRepository r)=>Results.Ok(TicketInfo.From(await Owned(r,p,id))));
