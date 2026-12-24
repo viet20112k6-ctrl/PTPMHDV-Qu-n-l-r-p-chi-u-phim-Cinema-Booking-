@@ -27,6 +27,9 @@ public sealed class AuthEndpoints(IAuthRepository repo, IConfiguration config) {
   if(b.Environment.IsDevelopment()&&b.Configuration.GetValue<bool>("Auth:UseMemoryForTests")&&!requireDb)b.Services.AddSingleton<IAuthRepository,TestAuthRepository>();
   else b.Services.AddSingleton<IAuthRepository,AuthRepository>();
   b.Services.AddSingleton<AuthEndpoints>();
+  ConfigureJwt(b);
+ }
+ public static void ConfigureJwt(WebApplicationBuilder b){
   var key=b.Configuration["Secrets:Jwt"];
   // Không có khóa cấu hình: không cấp token, khóa ngẫu nhiên chỉ để từ chối token đến.
   var validationKey=ValidKey(key)?key!:Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
