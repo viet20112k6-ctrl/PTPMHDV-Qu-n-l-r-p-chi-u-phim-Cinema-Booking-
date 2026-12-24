@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="Model/Model.csproj" />
+  <Project Path="DAL/DAL.csproj" />
+  <Project Path="BLL/BLL.csproj" />
+  <Project Path="CinemaAPI/Clime.csproj" />
+  <Project Path="RapChieuPhim/RapChieuPhim.csproj" />
+  <Project Path="Gateway/Gateway.csproj" />
+</Solution>

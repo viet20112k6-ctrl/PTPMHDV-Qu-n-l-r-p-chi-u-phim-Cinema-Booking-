@@ -1,0 +1,15 @@
+**/bin/
+**/obj/
+**/.vs/
+**/Data/
+**/verification/
+**/.local-backup/
+**/node_modules/
+.env
+*.user
+*.suo
+*.key
+*.log
+*.pfx
+*.p12
+~$*

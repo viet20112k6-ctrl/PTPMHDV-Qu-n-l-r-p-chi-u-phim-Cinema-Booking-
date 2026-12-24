@@ -1,0 +1,15 @@
+# Tiến độ thực hiện Master Plan (.NET)
+- [x] 1.1 SRS, use case, quy tắc và tiêu chí nghiệm thu.
+- [x] 1.2 Thiết kế 9 service và thay thế công nghệ bằng C#/.NET.
+- [x] 1.3 ERD, 9 schema PostgreSQL. DDL chưa được thực chạy.
+- [x] 1.4 Sequence, saga và thiết kế Redis Lua/optimistic concurrency.
+- [ ] 2.1 Hạ tầng: source scaffold, Docker Compose và Gateway; build 0 lỗi/0 cảnh báo; thử auth và booking riêng, frontend và gateway proxy 200; chưa chạy Docker/PG/Redis/Kafka thực.
+- [ ] 2.2 UI mock phim và login.
+- [ ] 2.3 UI mock ghế và thanh toán.
+- [ ] 2.4 UI mock quầy, admin/dashboard.
+- [ ] 2.5 OpenAPI và event schema.
+- [ ] Sprint 2: 3.1–4.4.
+- [ ] Sprint 3: 5.1–7.2.
+- [ ] Sprint 4: 8.1–10.2.
+
+Mỗi mục có commit riêng. Dữ liệu test và bí mật cấu hình nằm ngoài GitHub. Master Plan Excel gốc chưa bị sửa.

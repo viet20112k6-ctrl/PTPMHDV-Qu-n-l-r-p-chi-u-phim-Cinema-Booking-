@@ -1,0 +1,146 @@
+x-service-env: &service-env
+  ASPNETCORE_URLS: http://+:8080
+  Service__RequireDatabase: "true"
+  Redis__Connection: redis:6379
+  Kafka__BootstrapServers: kafka:9092
+  Secrets__Jwt: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}
+x-service: &service
+  build:
+    context: .
+    dockerfile: Dockerfile.service
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: cinema
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init-databases.sh:/docker-entrypoint-initdb.d/00-create-dbs.sh:ro
+      - ./database:/schemas:ro
+    ports: ["127.0.0.1:5433:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cinema -d report_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:6380:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  kafka:
+    image: apache/kafka:3.8.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    ports: ["127.0.0.1:8025:8025"]
+  auth:
+    <<: *service
+    environment:
+      <<: *service-env
+      Service__Name: auth
+      ConnectionStrings__ServiceDb: Host=postgres;Database=auth_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+    ports: ["127.0.0.1:5101:8080"]
+  movie:
+    <<: *service
+    environment:
+      <<: *service-env
+      Service__Name: movie
+      ConnectionStrings__ServiceDb: Host=postgres;Database=movie_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+    ports: ["127.0.0.1:5102:8080"]
+  cinema:
+    <<: *service
+    environment:
+      <<: *service-env
+      Service__Name: cinema
+      ConnectionStrings__ServiceDb: Host=postgres;Database=cinema_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+    ports: ["127.0.0.1:5103:8080"]
+  showtime:
+    <<: *service
+    environment:
+      <<: *service-env
+      Service__Name: showtime
+      ConnectionStrings__ServiceDb: Host=postgres;Database=showtime_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+    ports: ["127.0.0.1:5104:8080"]
+  booking:
+    <<: *service
+    environment:
+      <<: *service-env
+      Service__Name: booking
+      ConnectionStrings__ServiceDb: Host=postgres;Database=booking_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+    ports: ["127.0.0.1:5105:8080"]
+  payment:
+    <<: *service
+    environment:
+      <<: *service-env
+      Service__Name: payment
+      ConnectionStrings__ServiceDb: Host=postgres;Database=payment_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+    ports: ["127.0.0.1:5106:8080"]
+  ticket:
+    <<: *service
+    environment:
+      <<: *service-env
+      Service__Name: ticket
+      ConnectionStrings__ServiceDb: Host=postgres;Database=ticket_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+    ports: ["127.0.0.1:5107:8080"]
+  notification:
+    <<: *service
+    environment:
+      <<: *service-env
+      Service__Name: notification
+      ConnectionStrings__ServiceDb: Host=postgres;Database=notification_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+    ports: ["127.0.0.1:5108:8080"]
+  report:
+    <<: *service
+    environment:
+      <<: *service-env
+      Service__Name: report
+      ConnectionStrings__ServiceDb: Host=postgres;Database=report_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+    ports: ["127.0.0.1:5109:8080"]
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    ports: ["127.0.0.1:5080:8080"]
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.gateway
+    depends_on: [auth,movie,cinema,showtime,booking,payment,ticket,notification,report,frontend]
+    ports: ["127.0.0.1:5090:8080"]
+    environment:
+      ReverseProxy__Clusters__auth__Destinations__default__Address: http://auth:8080/
+      ReverseProxy__Clusters__movie__Destinations__default__Address: http://movie:8080/
+      ReverseProxy__Clusters__cinema__Destinations__default__Address: http://cinema:8080/
+      ReverseProxy__Clusters__showtime__Destinations__default__Address: http://showtime:8080/
+      ReverseProxy__Clusters__booking__Destinations__default__Address: http://booking:8080/
+      ReverseProxy__Clusters__payment__Destinations__default__Address: http://payment:8080/
+      ReverseProxy__Clusters__ticket__Destinations__default__Address: http://ticket:8080/
+      ReverseProxy__Clusters__notification__Destinations__default__Address: http://notification:8080/
+      ReverseProxy__Clusters__report__Destinations__default__Address: http://report:8080/
+      ReverseProxy__Clusters__frontend__Destinations__default__Address: http://frontend:8080/
+volumes:
+  pgdata:
