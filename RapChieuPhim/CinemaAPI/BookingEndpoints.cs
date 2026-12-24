@@ -14,12 +14,16 @@ public sealed class BookingCatalog(IHttpClientFactory factory) {
  public Task<Quote[]> Prices(Guid id)=>Get<Quote[]>("showtime",$"/api/v1/showtimes/{id}/price");
  public async Task<Auditorium> Room(Guid id)=>(await Get<Auditorium[]>("cinema","/api/v1/auditoriums")).FirstOrDefault(r=>r.Id==id&&r.Active)??throw new BusinessException(409,"ROOM_CLOSED","Phòng đã ngừng hoạt động.");
 }
-public sealed class BookingEndpoints(IBookingRepository repo,ISeatLocks locks,BookingCatalog catalog){
- static readonly TimeSpan HoldTime=TimeSpan.FromMinutes(10);
+public sealed class BookingEndpoints(IBookingRepository repo,ISeatLocks locks,BookingCatalog catalog,BookingTiming timing){
+ TimeSpan HoldTime=>timing.HoldTime;
  public static void Configure(WebApplicationBuilder b,bool requireDb){
   AuthEndpoints.ConfigureJwt(b);b.Services.AddHttpClient("showtime",c=>{c.BaseAddress=new Uri(b.Configuration["Services:Showtime"]??"http://localhost:5104/");c.Timeout=TimeSpan.FromSeconds(5);});
   b.Services.AddHttpClient("cinema",c=>{c.BaseAddress=new Uri(b.Configuration["Services:Cinema"]??"http://localhost:5103/");c.Timeout=TimeSpan.FromSeconds(5);});b.Services.AddSingleton<BookingCatalog>();b.Services.AddSingleton<BookingEndpoints>();
-  if(b.Environment.IsDevelopment()&&b.Configuration.GetValue<bool>("Booking:UseMemoryForTests")&&!requireDb){b.Services.AddSingleton<IBookingRepository,TestBookingRepository>();b.Services.AddSingleton<ISeatLocks,TestSeatLocks>();}
+  var test=b.Environment.IsDevelopment()&&b.Configuration.GetValue<bool>("Booking:UseMemoryForTests")&&!requireDb;
+  var seconds=test?Math.Clamp(b.Configuration.GetValue("Booking:TestHoldSeconds",600),2,600):600;
+  b.Services.AddSingleton(new BookingTiming(TimeSpan.FromSeconds(seconds),TimeSpan.FromSeconds(test?1:15)));
+  if(test||!string.IsNullOrWhiteSpace(b.Configuration.GetConnectionString("ServiceDb")))b.Services.AddHostedService<BookingExpiryWorker>();
+  if(test){b.Services.AddSingleton<IBookingRepository,TestBookingRepository>();b.Services.AddSingleton<ISeatLocks,TestSeatLocks>();}
   else{b.Services.AddSingleton<IBookingRepository,BookingRepository>();b.Services.AddSingleton<ISeatLocks>(_=>new RedisSeatLocks(b.Configuration["Redis:Connection"]));}
  }
  static Guid User(ClaimsPrincipal p)=>Guid.TryParse(p.FindFirstValue("sub"),out var id)?id:throw new BusinessException(401,"INVALID_TOKEN","JWT không hợp lệ.");
