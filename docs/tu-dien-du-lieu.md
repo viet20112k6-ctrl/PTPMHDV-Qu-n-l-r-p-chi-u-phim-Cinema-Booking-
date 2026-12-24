@@ -116,7 +116,7 @@ Tất cả tên cơ sở dữ liệu, bảng, cột và chỉ mục dùng tiến
 
 | Bảng | Tên cột tiếng Việt (theo thứ tự trong SQL) |
 |---|---|
-| `ve` | `ma`, `ma_don_dat_ve`, `ma_chi_tiet_dat_ve`, `ma_suat_chieu`, `ma_rap`, `ma_ghe`, `ky_hieu_ghe`, `ma_chu_ve`, `bat_dau_luc`, `ket_thuc_luc`, `chu_ky_qr`, `trang_thai`, `phat_hanh_luc`, `soat_ve_luc` |
+| `ve` | `ma`, `ma_don_dat_ve`, `ma_chi_tiet_dat_ve`, `ma_suat_chieu`, `ma_rap`, `ma_ghe`, `ky_hieu_ghe`, `ma_chu_ve`, `bat_dau_luc`, `ket_thuc_luc`, `chu_ky_qr`, `trang_thai`, `phat_hanh_luc`, `soat_ve_luc`, `ten_phim`, `ten_rap`, `ten_phong` |
 | `nhat_ky_soat_ve` | `ma_ve`, `ma_nhan_vien`, `soat_ve_luc` |
 | `su_kien_cho_gui` | `ma_su_kien`, `ma_doi_tuong`, `loai_su_kien`, `phien_ban`, `noi_dung`, `ma_tuong_quan`, `xay_ra_luc`, `gui_luc`, `so_lan_thu`, `thu_lai_luc` |
 | `su_kien_da_xu_ly` | `ma_su_kien`, `xu_ly_luc` |

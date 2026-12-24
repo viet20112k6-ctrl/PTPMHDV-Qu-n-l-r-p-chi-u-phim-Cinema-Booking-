@@ -3,7 +3,10 @@ CREATE TABLE IF NOT EXISTS ve(ma uuid PRIMARY KEY DEFAULT gen_random_uuid(),ma_d
  ma_chi_tiet_dat_ve uuid NOT NULL UNIQUE,ma_suat_chieu uuid NOT NULL,ma_rap uuid NOT NULL,ma_ghe uuid NOT NULL,ky_hieu_ghe text NOT NULL,
  ma_chu_ve uuid NOT NULL, bat_dau_luc timestamptz NOT NULL,ket_thuc_luc timestamptz NOT NULL,
  chu_ky_qr text NOT NULL,trang_thai text NOT NULL CHECK(trang_thai IN ('ISSUED','CHECKED_IN','CANCELLED')),
- phat_hanh_luc timestamptz NOT NULL DEFAULT now(),soat_ve_luc timestamptz,CHECK(ket_thuc_luc>bat_dau_luc));
+ phat_hanh_luc timestamptz NOT NULL DEFAULT now(),soat_ve_luc timestamptz,ten_phim text NOT NULL DEFAULT '',ten_rap text NOT NULL DEFAULT '',ten_phong text NOT NULL DEFAULT '',CHECK(ket_thuc_luc>bat_dau_luc));
+ALTER TABLE ve ADD COLUMN IF NOT EXISTS ten_phim text NOT NULL DEFAULT '';
+ALTER TABLE ve ADD COLUMN IF NOT EXISTS ten_rap text NOT NULL DEFAULT '';
+ALTER TABLE ve ADD COLUMN IF NOT EXISTS ten_phong text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS nhat_ky_soat_ve(ma_ve uuid PRIMARY KEY REFERENCES ve(ma),ma_nhan_vien uuid NOT NULL,soat_ve_luc timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS su_kien_cho_gui (
  ma_su_kien uuid PRIMARY KEY, ma_doi_tuong uuid NOT NULL, loai_su_kien text NOT NULL,

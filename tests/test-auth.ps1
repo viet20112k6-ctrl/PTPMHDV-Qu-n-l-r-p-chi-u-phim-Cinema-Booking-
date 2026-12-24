@@ -1,5 +1,6 @@
-param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice)
+param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice,[switch]$IncludeTickets)
 $ErrorActionPreference='Stop'
+if($IncludeTickets){$IncludeInvoice=$true}
 if($IncludeInvoice){$IncludeSaga=$true}
 if($SagaExpiryTest){if($RealDatabase){throw "Kiểm thử Saga hết hạn chỉ dùng kho thử bộ nhớ."};$IncludeSaga=$true;$ShortHoldTest=$true}
 if($IncludeSaga){$IncludePayment=$true}
@@ -11,8 +12,8 @@ if($IncludeShowtime){$IncludeCinema=$true;$IncludeMovies=$true}
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new()
 $root=Split-Path $PSScriptRoot -Parent
 function Get-Port {$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);$l.Start();try{return $l.LocalEndpoint.Port}finally{$l.Stop()}}
-$ap=Get-Port;$gp=Get-Port;$fp=Get-Port;$mp=Get-Port;$cp=Get-Port;$sp=Get-Port;$bp=Get-Port;$pp=Get-Port
-$auth="http://127.0.0.1:$ap";$gateway="http://127.0.0.1:$gp";$front="http://127.0.0.1:$fp";$movie="http://127.0.0.1:$mp";$cinema="http://127.0.0.1:$cp";$showtime="http://127.0.0.1:$sp";$booking="http://127.0.0.1:$bp";$payment="http://127.0.0.1:$pp"
+$ap=Get-Port;$gp=Get-Port;$fp=Get-Port;$mp=Get-Port;$cp=Get-Port;$sp=Get-Port;$bp=Get-Port;$pp=Get-Port;$tp=Get-Port
+$auth="http://127.0.0.1:$ap";$gateway="http://127.0.0.1:$gp";$front="http://127.0.0.1:$fp";$movie="http://127.0.0.1:$mp";$cinema="http://127.0.0.1:$cp";$showtime="http://127.0.0.1:$sp";$booking="http://127.0.0.1:$bp";$payment="http://127.0.0.1:$pp";$ticket="http://127.0.0.1:$tp"
 $env:ASPNETCORE_ENVIRONMENT='Development'
 $env:Logging__LogLevel__Yarp="Warning";$env:Logging__LogLevel__System__Net__Http__HttpClient="Warning"
 $env:Secrets__Jwt=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
@@ -20,6 +21,7 @@ $env:Service__Name='auth'
 $env:Service__RequireDatabase=if($RealDatabase){'true'}else{'false'}
 $env:Auth__UseMemoryForTests=if($RealDatabase){'false'}else{'true'}
 # RealDatabase only accepts explicit isolated DB configuration; never run against user data.
+if($RealDatabase -and $IncludeTickets -and (!$env:TicketTestConnectionString -or $env:TicketTestConnectionString -notmatch 'Database=csdl_ve_test(?:;|$)')){throw 'Cần TicketTestConnectionString cho CSDL riêng csdl_ve_test.'}
 if($RealDatabase -and $IncludePayment -and (!$env:PaymentTestConnectionString -or $env:PaymentTestConnectionString -notmatch 'Database=csdl_thanh_toan_test(?:;|$)')){throw 'Cần PaymentTestConnectionString cho CSDL riêng csdl_thanh_toan_test.'}
 if($RealDatabase -and $IncludeBooking -and (!$env:BookingTestConnectionString -or $env:BookingTestConnectionString -notmatch 'Database=csdl_dat_ve_test(?:;|$)' -or !$env:BookingTestRedis)){throw 'Cần BookingTestConnectionString cho CSDL riêng csdl_dat_ve_test và BookingTestRedis cho Redis thử nghiệm riêng.'}
 if($RealDatabase -and $IncludeShowtime -and (!$env:ShowtimeTestConnectionString -or $env:ShowtimeTestConnectionString -notmatch 'Database=csdl_suat_chieu_test(?:;|$)')){throw 'Cần ShowtimeTestConnectionString cho CSDL riêng csdl_suat_chieu_test.'}
@@ -36,7 +38,7 @@ $env:ReverseProxy__Clusters__cinema__Destinations__default__Address="$cinema/"
 $env:ReverseProxy__Clusters__showtime__Destinations__default__Address="$showtime/"
 $env:Services__Movie="$movie/";$env:Services__Cinema="$cinema/";$env:Services__Showtime="$showtime/"
 $env:ReverseProxy__Clusters__booking__Destinations__default__Address="$booking/"
-$env:ReverseProxy__Clusters__payment__Destinations__default__Address="$payment/";$env:Services__Booking="$booking/";$env:Secrets__PaymentCallback=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Secrets__InternalService=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Secrets__SagaTestBridge=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Saga__UseTestBridge=if($IncludeSaga -and !$RealDatabase){"true"}else{"false"}
+$env:ReverseProxy__Clusters__payment__Destinations__default__Address="$payment/";$env:ReverseProxy__Clusters__ticket__Destinations__default__Address="$ticket/";$env:Secrets__TicketQr=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Services__Booking="$booking/";$env:Secrets__PaymentCallback=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Secrets__InternalService=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Secrets__SagaTestBridge=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Saga__UseTestBridge=if($IncludeSaga -and !$RealDatabase){"true"}else{"false"}
 $procs=@();$passed=0
 function Start-App($folder,$dll,$url,$suffix=""){
  $dir=Join-Path $root "RapChieuPhim\$folder"
@@ -64,6 +66,7 @@ try{
  if($IncludeShowtime){$env:Service__Name="showtime";$env:Showtime__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:ShowtimeTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $showtime ".showtime";Wait-Ready "$showtime/health"}
  if($IncludeBooking){$env:Service__Name="booking";$env:Booking__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};$env:Booking__TestHoldSeconds=if($SagaExpiryTest){"6"}elseif($ShortHoldTest){"3"}else{"600"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:BookingTestConnectionString;$env:Redis__Connection=$env:BookingTestRedis};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $booking ".booking";Wait-Ready "$booking/health"}
  if($IncludePayment){$env:Service__Name="payment";$env:Payment__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:PaymentTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $payment ".payment";Wait-Ready "$payment/health"}
+ if($IncludeTickets){$env:Service__Name="ticket";$env:Ticket__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:TicketTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $ticket ".ticket";Wait-Ready "$ticket/health"}
  $procs+=Start-App 'RapChieuPhim' 'RapChieuPhim.dll' $front
  $procs+=Start-App 'Gateway' 'Gateway.dll' $gateway
  Wait-Ready "$auth/health";Wait-Ready "$front/health";Wait-Ready "$gateway/gateway-health"
@@ -413,6 +416,32 @@ try{
   $online=Call POST '/api/v1/bookings/hold' 200 @{showtimeId=$bookable.id;seatIds=@($standard[1].seatId);channel='ONLINE'} $counter.accessToken $gateway 'staff-online-hold'
   Call POST '/api/v1/payments' 400 @{reservationId=$online.id;method='CASH'} $counter.accessToken $gateway 'cash-online-forbidden'|Out-Null
   Call DELETE "/api/v1/bookings/$($online.id)/hold" 204 $null $counter.accessToken|Out-Null
+ }
+ if($IncludeTickets){
+  if(!$RealDatabase){$event=@(Events $booking 'booking.confirmed' $held2.id);Deliver $ticket $event[0];Deliver $ticket $event[0];if(@(Events $ticket 'ticket.issued' $held2.id).Count -ne $held2.items.Count){throw 'Vé online bị phát lặp.'};$event=@(Events $booking 'booking.confirmed' $counterHold.id);Deliver $ticket $event[0];Deliver $ticket $event[0]}
+  $rows=Call GET "/api/v1/tickets/by-reservation/$($held2.id)" 200 $null $s.accessToken
+  if($rows.Count -ne $held2.items.Count -or $rows[0].status -ne 'ISSUED'){throw 'Vé online không đúng số lượng.'}
+  $t=$rows[0]
+  Call GET "/api/v1/tickets/$($t.id)" 200 $null $s.accessToken|Out-Null
+  Call GET "/api/v1/tickets/$($t.id)" 404 $null $admin.accessToken|Out-Null
+  $other=Call GET "/api/v1/tickets/by-reservation/$($held2.id)" 200 $null $admin.accessToken;if($other){throw 'Lộ vé của người khác.'}
+  $parts=$t.qrToken.Split('.');$canonical="v1|$(([Guid]$t.id).ToString('N'))|$(([Guid]$held2.id).ToString('N'))|$(([Guid]$next.id).ToString('N'))|$(([Guid]$held2.items[0].seatId).ToString('N'))|$(([Guid]$s.user.id).ToString('N'))|$(([Guid]$c.id).ToString('N'))"
+  $mac=[Security.Cryptography.HMACSHA256]::new([Text.Encoding]::UTF8.GetBytes($env:Secrets__TicketQr));try{$signature=[Convert]::ToHexString($mac.ComputeHash([Text.Encoding]::UTF8.GetBytes($canonical))).ToLowerInvariant()}finally{$mac.Dispose()}
+  if($parts.Count -ne 3 -or $parts[0] -ne 'v1' -or $parts[2] -ne $signature){throw 'Chữ ký HMAC không hợp lệ.'}
+  $script:passed++;Write-Host 'PASS verify ticket HMAC independently'
+  foreach($format in 'qr','pdf'){
+   $url="$gateway/api/v1/tickets/$($t.id)/$format"
+   $bad=Invoke-WebRequest $url -Headers @{Authorization="Bearer $($admin.accessToken)"} -SkipHttpErrorCheck;if($bad.StatusCode -ne 404){throw 'Lộ QR/PDF.'};$script:passed++
+   $good=Invoke-WebRequest $url -Headers @{Authorization="Bearer $($s.accessToken)"} -SkipHttpErrorCheck
+   if($good.StatusCode -ne 200){throw "Không tải được $format."}
+   $bytes=$good.RawContentStream.ToArray()
+   if($format -eq 'qr'){if($good.Headers['Content-Type'] -notmatch 'image/png' -or [Convert]::ToHexString($bytes[0..7]) -ne '89504E470D0A1A0A'){throw 'PNG QR sai định dạng.'}}
+   else{if($good.Headers['Content-Type'] -notmatch 'application/pdf' -or [Text.Encoding]::ASCII.GetString($bytes[0..7]) -ne '%PDF-1.4'){throw 'PDF sai định dạng.'};$txt=[Text.Encoding]::ASCII.GetString($bytes);$x=[regex]::Match($txt,'startxref\s+(\d+)');if(!$x.Success -or $txt.Substring([int]$x.Groups[1].Value,4) -ne 'xref'){throw 'PDF xref sai.'}}
+   $script:passed++;Write-Host "PASS $format download authorization and binary validation"
+  }
+  $cashTickets=Call GET "/api/v1/tickets/by-reservation/$($counterHold.id)" 200 $null $counter.accessToken
+  if($cashTickets.Count -ne 1){throw 'Không phát vé quầy.'}
+  Call GET '/ticket.js' 200|Out-Null
  }
  Write-Host "PASSED $passed HTTP checks. Storage: $(if($RealDatabase){'isolated PostgreSQL'}else{'test memory only'})."
 }finally{
