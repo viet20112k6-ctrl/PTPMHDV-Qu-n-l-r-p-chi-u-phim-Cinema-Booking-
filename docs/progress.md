@@ -51,7 +51,7 @@
 
 ### 8. Báo cáo doanh thu
 - [ ] **8.1 Tổng hợp doanh thu:** 90%: consumer Kafka sổ bút toán doanh thu chống lặp, tổng theo phim/suất/ngày, trừ tiền hoàn và điều chỉnh đổi, phân quyền ADMIN. 329/329 kiểm tra, đối soát gross 510.000 – refund 200.000 – điều chỉnh 140.000 = net 170.000 trên dữ liệu thử; chưa thử Kafka/PostgreSQL thật.
-- [ ] **8.2 Bảng tổng quan doanh thu:** biểu đồ, xuất Excel.
+- [ ] **8.2 Bảng tổng quan doanh thu:** 90%: dashboard quản trị lọc ngày, thẻ tổng gộp/hoàn/đổi/thuần/vé, biểu đồ theo phim, bảng phim/suất/ngày và xuất Excel ClosedXML 3 sheet. 333/333 kiểm tra; số tiền trong Excel khớp API, chưa thử hạ tầng thật/trình duyệt.
 
 ### 9. Chất lượng và vận hành
 - [ ] **9.1 Bảo vệ và chịu lỗi API:** giới hạn tần suất đặt vé, ngắt mạch khi lỗi, thử lại.
