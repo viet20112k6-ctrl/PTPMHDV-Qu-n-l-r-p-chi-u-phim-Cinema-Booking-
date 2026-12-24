@@ -2,7 +2,23 @@
 window.CinemaMovies=(()=>{
  async function get(path){let r=await fetch("/api/v1"+path);if(!r.ok)throw Error("Không tải được danh mục phim ("+r.status+").");return r.json()}
  const list=()=>get("/movies"),genres=()=>get("/genres");
- async function catalog(container,counter=false){try{const [movies,gs]=await Promise.all([list(),genres()]);container.innerHTML=movies.length?'<div class="grid">'+movies.map(m=>'<article class="card"><span class="tag">'+esc(m.rating)+'</span> <span class="tag">'+esc(gs.filter(g=>m.genreIds.includes(g.id)).map(g=>g.name).join(", "))+'</span><h3>'+esc(m.title)+'</h3><p class="muted">'+m.durationMinutes+' phút · '+esc(m.description)+'</p></article>').join("")+'</div>':'<p class="muted">Chưa có phim trong danh mục thật.</p>';const shows=document.createElement("section");shows.innerHTML='<h3>Lịch chiếu thật</h3><div>Đang tải...</div>';container.append(shows);void CinemaShowtimes.catalog(shows.querySelector("div"),movies,counter)}catch(e){container.textContent=e.message}}
+ async function catalog(container,counter=false){try{
+  const [movies,gs,initial]=await Promise.all([list(),genres(),get("/movies/search?page=1&pageSize=10")]);if(!container.isConnected)return;
+  container.innerHTML='<form id="movieSearch" class="panel"><div class="row"><label>Tìm phim<input name="keyword" maxlength="200" placeholder="Nhập tên phim"></label><label>Thể loại<select name="genreId"><option value="">Tất cả thể loại</option>'+gs.map(g=>'<option value="'+esc(g.id)+'">'+esc(g.name)+'</option>').join("")+'</select></label></div><button type="submit">Tìm kiếm</button> <button class="secondary" type="reset">Xóa bộ lọc</button></form><section id="movieResults" aria-live="polite"></section>';
+  const form=container.querySelector("#movieSearch"),results=container.querySelector("#movieResults");
+  let filters={keyword:"",genreId:""},serial=0;
+  function draw(result){
+   const pages=Math.max(1,Math.ceil(result.totalItems/result.pageSize));
+   results.innerHTML='<p class="muted">Tìm thấy '+esc(result.totalItems)+' phim · Trang '+esc(result.page)+'/'+esc(pages)+'</p>'+(result.data.length?'<div class="grid">'+result.data.map(m=>'<article class="card"><span class="tag">'+esc(m.rating)+'</span> <span class="tag">'+esc(gs.filter(g=>m.genreIds.includes(g.id)).map(g=>g.name).join(", "))+'</span><h3>'+esc(m.title)+'</h3><p class="muted">'+esc(m.durationMinutes)+' phút · '+esc(m.description)+'</p></article>').join("")+'</div>':'<p class="muted">Không tìm thấy phim phù hợp.</p>')+'<p><button type="button" class="secondary" id="previousMoviePage" '+(result.page<=1?"disabled":"")+'>Trang trước</button> <button type="button" class="secondary" id="nextMoviePage" '+(result.page>=pages?"disabled":"")+'>Trang sau</button></p>';
+   results.querySelector("#previousMoviePage").onclick=()=>void load(result.page-1);
+   results.querySelector("#nextMoviePage").onclick=()=>void load(result.page+1);
+  }
+  async function load(page){const requestId=++serial;const qs=new URLSearchParams({page:String(page),pageSize:"10",keyword:filters.keyword});if(filters.genreId)qs.set("genreId",filters.genreId);try{const result=await get("/movies/search?"+qs);if(requestId===serial&&results.isConnected)draw(result)}catch(e){if(requestId===serial&&results.isConnected)results.textContent=e.message}}
+  form.onsubmit=e=>{e.preventDefault();const values=new FormData(form);filters={keyword:String(values.get("keyword")||""),genreId:String(values.get("genreId")||"")};void load(1)};
+  form.onreset=()=>{filters={keyword:"",genreId:""};void load(1)};
+  draw(initial);
+  const shows=document.createElement("section");shows.innerHTML='<h3>Lịch chiếu thật</h3><div>Đang tải...</div>';container.append(shows);void CinemaShowtimes.catalog(shows.querySelector("div"),movies,counter);
+ }catch(e){if(container.isConnected)container.textContent=e.message}}
  async function admin(p){try{
   const [movies,gs]=await Promise.all([list(),genres()]);
   if(!p.isConnected)return;

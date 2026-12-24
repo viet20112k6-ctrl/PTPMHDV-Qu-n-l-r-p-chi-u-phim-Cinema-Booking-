@@ -60,6 +60,35 @@
           }
         },
         {
+          "name": "Tìm phim và phân trang",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/movies/search?page=1&pageSize=10",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 và dữ liệu phân trang', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const r = pm.response.json();",
+                  "  pm.expect(r.totalItems).to.be.a('number');",
+                  "  pm.expect(r.page).to.equal(1);",
+                  "  pm.expect(r.pageSize).to.equal(10);",
+                  "  pm.expect(r.data).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Thể loại",
           "request": {
             "method": "GET",

@@ -140,6 +140,15 @@ try{
   $bad=$payload.Clone();$bad.genreIds=@([Guid]::NewGuid().ToString());Call POST '/api/v1/movies' 400 $bad $admin.accessToken|Out-Null
   $m=Call POST '/api/v1/movies' 200 $payload $admin.accessToken
   if($m.title -ne $payload.title -or $m.genreIds[0] -ne $g.id){throw 'Không lưu đúng phim.'}
+  $match=Call GET "/api/v1/movies/search?keyword=$([Uri]::EscapeDataString($payload.title.ToUpperInvariant()))&genreId=$($g.id)&page=1&pageSize=1" 200
+  if($match.totalItems -ne 1 -or $match.page -ne 1 -or $match.pageSize -ne 1 -or $match.data.Count -ne 1 -or $match.data[0].id -ne $m.id){throw 'Tìm kiếm theo tên và thể loại không chính xác.'}
+  $empty=Call GET "/api/v1/movies/search?keyword=$([Uri]::EscapeDataString($payload.title))&genreId=$($g2.id)" 200
+  if($empty.totalItems -ne 0 -or $empty.data.Count -ne 0){throw 'Lọc sai thể loại.'}
+  $page2=Call GET "/api/v1/movies/search?keyword=$([Uri]::EscapeDataString($payload.title))&page=2&pageSize=1" 200
+  if($page2.totalItems -ne 1 -or $page2.data.Count -ne 0){throw 'Trang vượt phạm vi không trả dữ liệu rỗng.'}
+  Call GET '/api/v1/movies/search?page=0' 400|Out-Null
+  Call GET '/api/v1/movies/search?pageSize=101' 400|Out-Null
+  Call GET '/api/v1/movies/search?genreId=00000000-0000-0000-0000-000000000000' 400|Out-Null
   $path="/api/v1/movies/$($m.id)"
   Call GET $path 200|Out-Null
   $payload.title="Phim cập nhật $tag";$payload.genreIds=@($g.id,$g2.id)
@@ -153,6 +162,8 @@ try{
   Call DELETE $path 404 $null $admin.accessToken|Out-Null
   $all=Call GET '/api/v1/movies' 200
   if($all|Where-Object id -eq $m.id){throw 'Phim đã ngừng chiếu vẫn hiện công khai.'}
+  $retired=Call GET "/api/v1/movies/search?keyword=$([Uri]::EscapeDataString($payload.title))" 200
+  if($retired.data|Where-Object id -eq $m.id){throw 'Tìm kiếm không loại phim đã ngừng chiếu.'}
   Call GET '/movie.js' 200|Out-Null
  }
  if($IncludeCinema){
