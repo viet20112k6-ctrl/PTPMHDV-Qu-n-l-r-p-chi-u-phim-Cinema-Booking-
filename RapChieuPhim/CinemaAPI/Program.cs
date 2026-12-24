@@ -4,6 +4,7 @@ using Model;
 using Microsoft.AspNetCore.Diagnostics;
 var builder=WebApplication.CreateBuilder(args);
 var service=builder.Configuration["Service:Name"]??"auth";
+CinemaTelemetry.Add(builder,service);
 if(!ServiceNames.IsValid(service))throw new InvalidOperationException("Unknown Service:Name "+service);
 var requireDb=builder.Configuration.GetValue("Service:RequireDatabase",false);
 builder.Services.AddSingleton(new PostgresDatabase(builder.Configuration.GetConnectionString("ServiceDb")));

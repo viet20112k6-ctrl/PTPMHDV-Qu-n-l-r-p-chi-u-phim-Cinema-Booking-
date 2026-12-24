@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: Cinema Booking
+    folder: Cinema Booking
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

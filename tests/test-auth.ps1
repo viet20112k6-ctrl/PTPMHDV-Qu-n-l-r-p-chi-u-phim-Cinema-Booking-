@@ -1,5 +1,6 @@
-param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice,[switch]$IncludeTickets,[switch]$IncludeCheckin,[switch]$IncludeNotifications,[switch]$IncludeRefunds,[switch]$IncludeExchange,[switch]$ExchangeExpiryTest,[switch]$IncludeReport,[switch]$IncludeExport,[switch]$RateTest)
+param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice,[switch]$IncludeTickets,[switch]$IncludeCheckin,[switch]$IncludeNotifications,[switch]$IncludeRefunds,[switch]$IncludeExchange,[switch]$ExchangeExpiryTest,[switch]$IncludeReport,[switch]$IncludeExport,[switch]$RateTest,[switch]$SeedTest)
 $ErrorActionPreference='Stop'
+if($SeedTest){$IncludeShowtime=$true;if($RealDatabase){throw "Seed test chỉ chạy trên kho bộ nhớ."}}
 if($RateTest){$IncludeBooking=$true}
 if($IncludeExport){$IncludeReport=$true}
 if($IncludeReport){$IncludeExchange=$true;if($RealDatabase){throw "Kiểm thử báo cáo lượt này dùng bridge bộ nhớ."}}
@@ -664,6 +665,15 @@ try{
   Call POST '/api/v1/bookings/hold' 429 $h $s.accessToken|Out-Null
   Call POST '/api/v1/bookings/hold' 400 $h $admin.accessToken|Out-Null
   Write-Host 'PASS per-account hold limiter: fourth call 429, other account unaffected'
+ }
+ if($SeedTest){
+  $env:SEED_ADMIN_EMAIL=$env:Auth__BootstrapAdminEmail;$env:SEED_ADMIN_PASSWORD=$env:Auth__BootstrapAdminPassword
+  & (Join-Path $root 'scripts\seed-demo.ps1') -BaseUrl $gateway -DemoOnly
+  & (Join-Path $root 'scripts\seed-demo.ps1') -BaseUrl $gateway -DemoOnly
+  $movies=Call GET '/api/v1/movies' 200;$rooms=Call GET '/api/v1/auditoriums' 200;$shows=Call GET '/api/v1/showtimes' 200
+  $m=@($movies|Where-Object title -eq '[DEMO] Hành trình ánh sao');$r=@($rooms|Where-Object name -eq '[DEMO] Phòng 1')
+  if($m.Count -ne 1 -or $r.Count -ne 1 -or @($shows|Where-Object {$_.movieId -eq $m[0].id -and $_.auditoriumId -eq $r[0].id}).Count -ne 1){throw 'Seed bị tạo trùng.'}
+  $script:passed++;Write-Host 'PASS seed demo idempotent twice'
  }
  Write-Host "PASSED $passed HTTP checks. Storage: $(if($RealDatabase){'isolated PostgreSQL'}else{'test memory only'})."
 }finally{

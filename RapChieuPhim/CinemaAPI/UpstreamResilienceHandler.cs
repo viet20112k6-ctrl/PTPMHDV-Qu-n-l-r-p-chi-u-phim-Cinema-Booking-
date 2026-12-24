@@ -1,4 +1,5 @@
 using System.Net;
+using System.Diagnostics;
 using System.Net.Http;
 public sealed record HttpResilienceOptions(int FailureThreshold,TimeSpan OpenDuration,int ReadRetries,TimeSpan FirstDelay);
 public sealed class UpstreamResilienceHandler(HttpResilienceOptions options):DelegatingHandler{
@@ -17,7 +18,8 @@ public sealed class UpstreamResilienceHandler(HttpResilienceOptions options):Del
  }
  static HttpRequestMessage CopyRead(HttpRequestMessage src){var c=new HttpRequestMessage(src.Method,src.RequestUri){Version=src.Version,VersionPolicy=src.VersionPolicy};foreach(var h in src.Headers)c.Headers.TryAddWithoutValidation(h.Key,h.Value);return c;}
  protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct){
-  if(!Enter(out var probe))return OpenResponse();
+  if(!Enter(out var probe)){CinemaTelemetry.CircuitOpen.Add(1);return OpenResponse();}
+  using var activity=CinemaTelemetry.Source.StartActivity("cinema.upstream",ActivityKind.Client);activity?.SetTag("http.request.method",request.Method.Method);activity?.SetTag("server.address",request.RequestUri?.Host);long start=Stopwatch.GetTimestamp();
   bool read=request.Method==HttpMethod.Get||request.Method==HttpMethod.Head;int retries=read&&!probe?options.ReadRetries:0;
   try{
    for(int attempt=0;;attempt++){
@@ -25,13 +27,14 @@ public sealed class UpstreamResilienceHandler(HttpResilienceOptions options):Del
      HttpResponseMessage response;
      if(attempt==0)response=await base.SendAsync(request,ct);else{using var retry=CopyRead(request);response=await base.SendAsync(retry,ct);}
      bool transient=Transient(response.StatusCode);
-     if(!transient||attempt>=retries){Result(transient,probe);return response;}
+     if(!transient||attempt>=retries){Result(transient,probe);activity?.SetTag("http.response.status_code",(int)response.StatusCode);return response;}
      response.Dispose();
     }catch(HttpRequestException) when(attempt<retries){}
-    await Task.Delay(options.FirstDelay*Math.Pow(2,attempt),ct);
+    CinemaTelemetry.Retries.Add(1);await Task.Delay(options.FirstDelay*Math.Pow(2,attempt),ct);
    }
   }catch(HttpRequestException){Result(true,probe);throw;}
    catch(OperationCanceledException){Result(true,probe);throw;}
    catch{Result(true,probe);throw;}
+  finally{CinemaTelemetry.UpstreamDuration.Record(Stopwatch.GetElapsedTime(start).TotalSeconds);}
  }
 }

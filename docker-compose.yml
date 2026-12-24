@@ -1,5 +1,7 @@
 x-service-env: &service-env
   ASPNETCORE_URLS: http://+:8080
+  Telemetry__Enabled: ${TELEMETRY_ENABLED:-false}
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
   Service__RequireDatabase: "true"
   Redis__Connection: redis:6379
   Kafka__BootstrapServers: kafka:9092
@@ -149,6 +151,9 @@ services:
       context: .
       dockerfile: Dockerfile.frontend
     ports: ["127.0.0.1:5080:8080"]
+    environment:
+      Telemetry__Enabled: ${TELEMETRY_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
   gateway:
     build:
       context: .
@@ -156,8 +161,9 @@ services:
     depends_on: [auth,movie,cinema,showtime,booking,payment,ticket,notification,report,frontend]
     ports: ["127.0.0.1:5090:8080"]
     environment:
+      Telemetry__Enabled: ${TELEMETRY_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       Secrets__Jwt: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}
-  Secrets__InternalService: ${SERVICE_INTERNAL_KEY:-}
       ReverseProxy__Clusters__auth__Destinations__default__Address: http://auth:8080/
       ReverseProxy__Clusters__movie__Destinations__default__Address: http://movie:8080/
       ReverseProxy__Clusters__cinema__Destinations__default__Address: http://cinema:8080/
@@ -168,5 +174,27 @@ services:
       ReverseProxy__Clusters__notification__Destinations__default__Address: http://notification:8080/
       ReverseProxy__Clusters__report__Destinations__default__Address: http://report:8080/
       ReverseProxy__Clusters__frontend__Destinations__default__Address: http://frontend:8080/
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.120.0
+    profiles: ["observability"]
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes: ["./monitoring/otel-collector.yml:/etc/otelcol-contrib/config.yaml:ro"]
+    ports: ["127.0.0.1:9464:9464"]
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    profiles: ["observability"]
+    volumes: ["./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    depends_on: [otel-collector]
+    ports: ["127.0.0.1:9090:9090"]
+  grafana:
+    image: grafana/grafana:11.5.2
+    profiles: ["observability"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me-local-only}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus]
+    ports: ["127.0.0.1:3000:3000"]
 volumes:
   pgdata:
