@@ -95,10 +95,10 @@ using (var consumer = new ConsumerBuilder<string, string>(new ConsumerConfig { B
 }
 Console.WriteLine($"Tổng {passed} kiểm tra hạ tầng trực tiếp đạt; bắt đầu HTTP end-to-end trên container.");
 var start = new ProcessStartInfo("pwsh") { WorkingDirectory = root, UseShellExecute = false };
-foreach(var arg in new[] {"-NoProfile", "-File", Path.Combine(root, "tests", "test-auth.ps1"), "-RealDatabase", "-IncludeCheckin"}) start.ArgumentList.Add(arg);
+foreach(var arg in new[] {"-NoProfile", "-File", Path.Combine(root, "tests", "test-auth.ps1"), "-RealDatabase", "-RealExtended"}) start.ArgumentList.Add(arg);
 foreach (var pair in new Dictionary<string,string> {
     ["ConnectionStrings__ServiceDb"] = "csdl_xac_thuc_test", ["MovieTestConnectionString"] = "csdl_phim_test", ["CinemaTestConnectionString"] = "csdl_rap_test",
-    ["ShowtimeTestConnectionString"] = "csdl_suat_chieu_test", ["BookingTestConnectionString"] = "csdl_dat_ve_test", ["PaymentTestConnectionString"] = "csdl_thanh_toan_test", ["TicketTestConnectionString"] = "csdl_ve_test"
+    ["ShowtimeTestConnectionString"] = "csdl_suat_chieu_test", ["BookingTestConnectionString"] = "csdl_dat_ve_test", ["PaymentTestConnectionString"] = "csdl_thanh_toan_test", ["TicketTestConnectionString"] = "csdl_ve_test", ["ReportTestConnectionString"] = "csdl_bao_cao_test", ["NotificationTestConnectionString"] = "csdl_thong_bao_test"
 }) start.Environment[pair.Key] = strings[pair.Value];
 start.Environment["BookingTestRedis"] = redis.GetConnectionString();
 start.Environment["Kafka__BootstrapServers"] = bootstrap;

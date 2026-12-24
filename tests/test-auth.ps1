@@ -1,5 +1,6 @@
-param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice,[switch]$IncludeTickets,[switch]$IncludeCheckin,[switch]$IncludeNotifications,[switch]$IncludeRefunds,[switch]$IncludeExchange,[switch]$ExchangeExpiryTest,[switch]$IncludeReport,[switch]$IncludeExport,[switch]$RateTest,[switch]$SeedTest)
+param([switch]$RealDatabase,[switch]$RealExtended,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice,[switch]$IncludeTickets,[switch]$IncludeCheckin,[switch]$IncludeNotifications,[switch]$IncludeRefunds,[switch]$IncludeExchange,[switch]$ExchangeExpiryTest,[switch]$IncludeReport,[switch]$IncludeExport,[switch]$RateTest,[switch]$SeedTest)
 $ErrorActionPreference='Stop'
+if($RealExtended){if(!$RealDatabase){throw "RealExtended chỉ chạy trên CSDL test được tạo bởi Testcontainers."};$IncludeCheckin=$true;if($env:ReportTestConnectionString -notmatch "Database=csdl_bao_cao_test(?:;|$)" -or $env:NotificationTestConnectionString -notmatch "Database=csdl_thong_bao_test(?:;|$)"){throw "Thiếu CSDL report/notification test riêng."}}
 if($SeedTest){$IncludeShowtime=$true;if($RealDatabase){throw "Seed test chỉ chạy trên kho bộ nhớ."}}
 if($RateTest){$IncludeBooking=$true}
 if($IncludeExport){$IncludeReport=$true}
@@ -79,15 +80,15 @@ try{
  if($IncludeBooking){$env:Service__Name="booking";$env:Booking__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};$env:Booking__TestHoldSeconds=if($SagaExpiryTest -or $ExchangeExpiryTest){"6"}elseif($ShortHoldTest){"3"}else{"600"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:BookingTestConnectionString;$env:Redis__Connection=$env:BookingTestRedis};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $booking ".booking";Wait-Ready "$booking/health"}
  if($IncludePayment){$env:Service__Name="payment";$env:Payment__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:PaymentTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $payment ".payment";Wait-Ready "$payment/health"}
  if($IncludeTickets){$env:Service__Name="ticket";$env:Ticket__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:TicketTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $ticket ".ticket";Wait-Ready "$ticket/health"}
- if($IncludeNotifications){
+ if($IncludeNotifications -or $RealExtended){
   $smtpDir=Join-Path $root (".local-backup/sprint-6.3/smtp-"+$tag)
   $smtpProc=Start-Process pwsh -ArgumentList @('-NoProfile','-File',(Join-Path $PSScriptRoot 'smtp-sink.ps1'),'-Port',$smtpPort,'-OutputDir',$smtpDir,'-FailFirst') @window -PassThru
   $procs+=$smtpProc
   for($i=0;$i -lt 20 -and !(Test-Path (Join-Path $smtpDir 'ready.txt'));$i++){Start-Sleep -Milliseconds 250};if(!(Test-Path (Join-Path $smtpDir 'ready.txt'))){throw 'SMTP sink chưa sẵn sàng.'}
-  $env:Service__Name="notification";$env:Notification__UseMemoryForTests="true";$env:Smtp__Enabled="true";$env:Smtp__Host="127.0.0.1";$env:Smtp__Port="$smtpPort";$env:Smtp__From="cinema@cinema.example"
+  $env:Service__Name="notification";$env:Notification__UseMemoryForTests=if($RealExtended){"false"}else{"true"};if($RealExtended){$env:ConnectionStrings__ServiceDb=$env:NotificationTestConnectionString};$env:Smtp__Enabled="true";$env:Smtp__Host="127.0.0.1";$env:Smtp__Port="$smtpPort";$env:Smtp__From="cinema@cinema.example"
   $procs+=Start-App 'CinemaAPI' 'Clime.dll' $notification ".notification";Wait-Ready "$notification/health"
  }
- if($IncludeReport){$env:Service__Name="report";$env:Report__UseMemoryForTests="true";$procs+=Start-App 'CinemaAPI' 'Clime.dll' $report ".report";Wait-Ready "$report/health"}
+ if($IncludeReport -or $RealExtended){$env:Service__Name="report";$env:Report__UseMemoryForTests=if($RealExtended){"false"}else{"true"};if($RealExtended){$env:ConnectionStrings__ServiceDb=$env:ReportTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $report ".report";Wait-Ready "$report/health"}
  $procs+=Start-App 'RapChieuPhim' 'RapChieuPhim.dll' $front
  $procs+=Start-App 'Gateway' 'Gateway.dll' $gateway
  Wait-Ready "$auth/health";Wait-Ready "$front/health";Wait-Ready "$gateway/gateway-health"
@@ -503,6 +504,68 @@ try{
   $earlySeat=(Call GET "/api/v1/auditoriums/$($earlyRoom.id)/seats" 200|Where-Object seatType -eq 'STANDARD'|Select-Object -First 1)
   $cutoff=Call POST '/api/v1/showtimes' 200 @{movieId=$film.id;auditoriumId=$earlyRoom.id;startsAt=[DateTimeOffset]::UtcNow.AddMinutes(20).ToString('o');basePrice=80000;format='2D'} $admin.accessToken
   Call POST '/api/v1/bookings/hold' 409 @{showtimeId=$cutoff.id;seatIds=@($earlySeat.id);channel='ONLINE'} $s.accessToken $gateway 'online-cutoff'|Out-Null
+ }
+ if($RealExtended){
+  function Wait-Property($path,$token,$property,$value){for($i=0;$i -lt 120;$i++){$r=Invoke-WebRequest "$gateway$path" -Headers @{Authorization="Bearer $token"} -SkipHttpErrorCheck;if($r.StatusCode -eq 200){$obj=$r.Content|ConvertFrom-Json;if($obj.$property -eq $value){return $obj}};Start-Sleep -Milliseconds 500};throw "$path không đạt $property=$value."}
+  function RealBuy($showId,$seat,$key){$b=Call POST '/api/v1/bookings/hold' 200 @{showtimeId=$showId;seatIds=@($seat);channel='ONLINE'} $s.accessToken $gateway "$key-hold";$pay=Call POST '/api/v1/payments' 200 @{reservationId=$b.id;method='MOCK'} $s.accessToken $gateway "$key-pay";Call POST "/api/v1/payments/$($pay.id)/mock-complete" 200 @{success=$true} $s.accessToken|Out-Null;Wait-Order $b.id $s.accessToken 'CONFIRMED';Wait-Projection "/api/v1/tickets/by-reservation/$($b.id)" $s.accessToken;return $b}
+  # SMTP sink chỉ loopback; không gửi thư bên ngoài.
+  Call GET '/api/v1/notifications' 403 $null $s.accessToken|Out-Null
+  $jobs=@();$expected=$held2.items.Count+$counterHold.items.Count+$h.items.Count
+  for($i=0;$i -lt 120;$i++){$jobs=@(Call GET '/api/v1/notifications' 200 $null $admin.accessToken);if($jobs.Count -eq $expected -and @($jobs|Where-Object status -ne 'SENT').Count -eq 0){break};Start-Sleep -Milliseconds 500}
+  if($jobs.Count -ne $expected -or @($jobs|Where-Object status -ne 'SENT').Count -or ($jobs|Measure-Object attempts -Sum).Sum -le $expected){throw 'SMTP PostgreSQL/Kafka chưa gửi đủ hoặc retry không hoạt động.'}
+  $files=@(Get-ChildItem -LiteralPath $smtpDir -Filter 'mail-*.eml');if($files.Count -ne $expected){throw 'SMTP có thư thiếu hoặc lặp.'}
+  foreach($file in $files){$mime=Get-Content -LiteralPath $file.FullName -Raw;if($mime -notmatch 'application/pdf' -or $mime -notmatch 'image/png'){throw 'Thiếu QR/PDF trong SMTP.'}}
+  $script:passed++;Write-Host "PASS real SMTP: $expected thư, retry và đính kèm"
+  # Hoàn toàn bộ MOCK.
+  $q=Call GET "/api/v1/bookings/$($held2.id)/refund-quote" 200 $null $s.accessToken;if($q.amount -ne $held2.total){throw 'Báo giá hoàn thật sai.'}
+  Call POST "/api/v1/bookings/$($held2.id)/refund" 200 $null $s.accessToken $gateway 'real-refund-1'|Out-Null
+  Call POST "/api/v1/bookings/$($held2.id)/refund" 200 $null $s.accessToken $gateway 'real-refund-1'|Out-Null
+  Wait-Order $held2.id $s.accessToken 'REFUNDED';Wait-Property "/api/v1/tickets/$($rows[0].id)" $s.accessToken 'status' 'CANCELLED'|Out-Null
+  $map=Call GET "/api/v1/showtimes/$($next.id)/seat-map" 200;if(($map|Where-Object seatId -eq $held2.items[0].seatId).status -ne 'AVAILABLE'){throw 'Hoàn thật chưa nhả ghế.'}
+  $script:passed++;Write-Host 'PASS real MOCK refund/idempotency, ticket cancelled, seat available'
+  # CASH cần xác nhận thủ công.
+  $cashQuote=Call GET "/api/v1/bookings/$($counterHold.id)/refund-quote" 200 $null $counter.accessToken
+  Call POST "/api/v1/bookings/$($counterHold.id)/refund" 200 $null $counter.accessToken $gateway 'real-refund-cash'|Out-Null
+  $refund=Wait-Property "/api/v1/payments/refunds/by-reservation/$($counterHold.id)" $counter.accessToken 'status' 'PENDING'
+  if($refund.amount -ne $cashQuote.amount){throw 'Số tiền hoàn CASH không đúng.'}
+  Call POST "/api/v1/payments/refunds/$($refund.id)/cash-complete" 403 $null $s.accessToken|Out-Null
+  Call POST "/api/v1/payments/refunds/$($refund.id)/cash-complete" 200 $null $counter.accessToken|Out-Null
+  Wait-Order $counterHold.id $counter.accessToken 'REFUNDED';Wait-Property "/api/v1/tickets/$($cashTickets[0].id)" $counter.accessToken 'status' 'CANCELLED'|Out-Null
+  $script:passed++;Write-Host 'PASS real CASH refund requires authorised staff'
+  # Đổi thất bại giữ vé cũ, đổi thành công phát vé mới.
+  $partial=Call POST '/api/v1/showtimes' 200 @{movieId=$film.id;auditoriumId=$room.id;startsAt=[DateTimeOffset]::UtcNow.AddHours(3).ToString('o');basePrice=80000;format=$updated.format} $admin.accessToken
+  $old=RealBuy $next.id $standard[0].seatId 'real-exchange-old'
+  $oldT=(Call GET "/api/v1/tickets/by-reservation/$($old.id)" 200 $null $s.accessToken)[0]
+  $path="/api/v1/bookings/$($old.id)/exchange";$input=@{showtimeId=$partial.id;seatIds=@($standard[1].seatId);mockSuccess=$false}
+  $bad=Call POST $path 200 $input $s.accessToken $gateway 'real-exchange-fail'
+  Wait-Order $bad.id $s.accessToken 'CANCELLED';Wait-Order $old.id $s.accessToken 'CONFIRMED';Wait-Property "/api/v1/tickets/$($oldT.id)" $s.accessToken 'status' 'ISSUED'|Out-Null
+  $input.mockSuccess=$true;$new=Call POST $path 200 $input $s.accessToken $gateway 'real-exchange-success'
+  Wait-Order $old.id $s.accessToken 'EXCHANGED';Wait-Order $new.id $s.accessToken 'CONFIRMED'
+  $exchange=Wait-Property "/api/v1/bookings/$($old.id)/exchange-status" $s.accessToken 'status' 'SUCCESS'
+  Wait-Property "/api/v1/tickets/$($oldT.id)" $s.accessToken 'status' 'CANCELLED'|Out-Null
+  Wait-Projection "/api/v1/tickets/by-reservation/$($new.id)" $s.accessToken;Wait-Projection "/api/v1/invoices/by-reservation/$($new.id)" $s.accessToken
+  $inv=Call GET "/api/v1/invoices/by-reservation/$($new.id)" 200 $null $s.accessToken
+  if($inv.total -ne $new.total -or $exchange.difference -ne ($new.total-$old.total+$exchange.fee)){throw 'Đổi thật sai chênh lệch/hóa đơn.'}
+  $script:passed++;Write-Host 'PASS real exchange failure and success, old/new tickets and invoice'
+  # Hoàn một phần 50%.
+  $part=RealBuy $partial.id $standard[0].seatId 'real-partial'
+  $partQ=Call GET "/api/v1/bookings/$($part.id)/refund-quote" 200 $null $s.accessToken
+  if($partQ.amount -ne $part.total/2){throw 'Hoàn một phần thật sai báo giá.'}
+  Call POST "/api/v1/bookings/$($part.id)/refund" 200 $null $s.accessToken $gateway 'real-partial-refund'|Out-Null;Wait-Order $part.id $s.accessToken 'REFUNDED'
+  # Báo cáo thật: đối soát từ đơn/quote, không đọc Outbox của service.
+  $gross=[decimal]($held2.total+$counterHold.total+$h.total+$old.total+$new.total+$part.total)
+  $refunded=[decimal]($q.amount+$cashQuote.amount+$partQ.amount)
+  $adj=[decimal]($exchange.fee-$old.total)
+  $net=$gross-$refunded+$adj
+  $good=$false
+  for($i=0;$i -lt 120;$i++){$summary=Call GET '/api/v1/reports/revenue/summary' 200 $null $admin.accessToken;$sums=$summary.movies;if(($sums|Measure-Object gross -Sum).Sum -eq $gross -and ($sums|Measure-Object refunded -Sum).Sum -eq $refunded -and ($sums|Measure-Object adjustment -Sum).Sum -eq $adj -and ($sums|Measure-Object net -Sum).Sum -eq $net -and ($sums|Measure-Object ticketsSold -Sum).Sum -eq 2){$good=$true;break};Start-Sleep -Milliseconds 500}
+  if(!$good){throw "Báo cáo thật không đối soát: expected gross=$gross refund=$refunded adj=$adj net=$net."}
+  Call GET '/api/v1/reports/revenue/summary' 403 $null $s.accessToken|Out-Null
+  $xlsx=Invoke-WebRequest "$gateway/api/v1/reports/revenue/export" -Headers @{Authorization="Bearer $($admin.accessToken)"} -SkipHttpErrorCheck
+  if($xlsx.StatusCode -ne 200 -or $xlsx.Headers['Content-Type'] -notmatch 'spreadsheetml.sheet'){throw 'Không xuất được Excel thật.'}
+  $zip=[IO.Compression.ZipArchive]::new([IO.MemoryStream]::new($xlsx.RawContentStream.ToArray()))
+  try{$reader=[IO.StreamReader]::new($zip.GetEntry('xl/worksheets/sheet1.xml').Open());try{[xml]$sheet=$reader.ReadToEnd()}finally{$reader.Dispose()};$sum=[decimal]0;foreach($row in @($sheet.worksheet.sheetData.row)|Where-Object {[int]$_.r -gt 1}){$cell=$row.c|Where-Object r -match '^F\d+$';$sum+=[decimal]$cell.v};if($sum -ne $net){throw 'Excel thật không khớp báo cáo.'}}finally{$zip.Dispose()}
+  $script:passed++;Write-Host "PASS real Report/Kafka/PostgreSQL and Excel: gross=$gross refund=$refunded adjustment=$adj net=$net"
  }
  if($IncludeNotifications){
   Call GET '/api/v1/notifications' 403 $null $s.accessToken|Out-Null
