@@ -58,7 +58,7 @@ Có thể chạy hai lần, không tạo trùng. Sau khi seed, xóa biến tài 
 
 ### Khách CUSTOMER
 
-Đăng ký bằng địa chỉ thử (example.test), đăng nhập, chọn Phim và lịch chiếu qua API. Mở suất tương lai, chọn một đến tám ghế khả dụng; ghế COUPLE phải đủ cặp. Giữ ghế trong 10 phút, giá do server chốt. Chọn giả lập thanh toán thành công hoặc thất bại; không kết nối cổng tiền thật. Chờ đơn xác nhận, kiểm tra vé và hóa đơn, tải PDF/QR. Tại Vé của tôi xem đơn, báo giá hoàn hoặc đổi suất nếu còn đủ điều kiện. Không nhầm bản mock UI cũ với dữ liệu dịch vụ API.
+Đăng ký bằng địa chỉ thử (example.test), đăng nhập, chọn Phim và lịch chiếu qua API. Mở suất tương lai, chọn một đến tám ghế khả dụng; ghế COUPLE phải đủ cặp. Giữ ghế trong 10 phút, giá do server chốt. Chọn giả lập thanh toán thành công hoặc thất bại; không kết nối cổng tiền thật. Chờ đơn xác nhận, kiểm tra vé và hóa đơn, tải PDF/QR. Tại Vé của tôi xem đơn, báo giá hoàn hoặc đổi suất nếu còn đủ điều kiện. Giao diện chính chỉ hiển thị dữ liệu từ các dịch vụ API (có thể dùng kho DEMO bộ nhớ hoặc PostgreSQL khi triển khai).
 
 ### Nhân viên STAFF
 
@@ -79,3 +79,5 @@ ADMIN mở Dashboard, chọn khoảng ngày, xem doanh thu gộp, đã hoàn, đ
 ## 6. Nghiệm thu
 
 Xem docs/progress.md, GitHub Actions và bộ kiểm thử. Kết quả kho bộ nhớ không thay thế hạ tầng thật. Chưa dùng tài khoản thanh toán thật hoặc email thật; bước nộp bài do sinh viên kiểm tra và thực hiện.
+### Demo không cần Docker
+Sau khi build, chạy pwsh -NoProfile -File scripts/run-demo-local.ps1 -DemoOnly. Mở 127.0.0.1:5090, dùng tài khoản ADMIN demo và mật khẩu ngẫu nhiên in ở terminal. Ctrl+C để dừng; toàn bộ dữ liệu là bộ nhớ, không thanh toán hoặc email thật. [Kịch bản kiểm thử trình duyệt](sprint-4/10.2-Nghiem-thu-ban-giao.md).

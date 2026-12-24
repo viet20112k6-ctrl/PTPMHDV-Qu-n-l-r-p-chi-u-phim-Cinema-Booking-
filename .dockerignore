@@ -12,3 +12,6 @@
 **/*.log
 tests
 tests-k6
+
+*.pptx
+*.webm

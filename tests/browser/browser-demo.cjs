@@ -1,0 +1,48 @@
+const {chromium}=require("playwright");
+const fs=require("fs"),path=require("path"),assert=require("node:assert/strict");
+const output=path.resolve(process.env.BROWSER_QA_DIR||".local-backup/browser-qa");fs.mkdirSync(output,{recursive:true});
+const root=process.env.BROWSER_BASE_URL||"http://127.0.0.1:5090";const url=new URL(root);if(url.protocol!=="http:"||url.hostname!=="127.0.0.1"||!url.port)throw new Error("Chỉ cho phép loopback DEMO.");if(process.env.DEMO_ONLY!=="1"||!process.env.DEMO_ADMIN_PASSWORD)throw new Error("Cần DEMO_ONLY=1 và DEMO_ADMIN_PASSWORD của phiên DEMO cô lập.");
+(async()=>{
+ const bridge=await fetch("http://127.0.0.1:"+(Number(url.port)+15)+"/__test/events");if(bridge.status!==401)throw new Error("Không tìm thấy bridge DEMO bộ nhớ, dừng trước khi ghi dữ liệu.");
+ const browser=await chromium.launch({...(process.env.BROWSER_EXECUTABLE?{executablePath:process.env.BROWSER_EXECUTABLE}:{}),headless:true,args:["--disable-background-networking","--no-first-run"]});
+ const context=await browser.newContext({viewport:{width:1280,height:720},...(process.env.RECORD_DEMO==="1"?{recordVideo:{dir:output,size:{width:1280,height:720}}}:{}),acceptDownloads:true});
+ await context.route("**/*",route=>{const url=new URL(route.request().url());return ["127.0.0.1","localhost"].includes(url.hostname)||["blob:","data:"].includes(url.protocol)?route.continue():route.abort()});
+ const page=await context.newPage(),errors=[];page.setDefaultTimeout(20000);page.on("pageerror",e=>errors.push(e.message));page.on("dialog",d=>d.accept());
+ let count=0;const pass=m=>console.log("PASS "+(++count)+": "+m);
+ async function screenshot(name){await page.screenshot({path:path.join(output,name+".png"),fullPage:true});await page.waitForTimeout(process.env.RECORD_DEMO==="1"?3800:100)}
+ async function login(email,password){await page.goto(root+"/#login");await page.locator("input[name=email]").fill(email);await page.locator("input[name=password]").fill(password);await page.locator("#authForm button").click();await page.waitForURL("**/#movies");await page.locator("#logout").waitFor()}
+ try{
+  await page.goto(root);await page.getByText("[DEMO] Hành trình ánh sao",{exact:true}).waitFor();pass("Danh mục API tải được");await screenshot("01-catalog");
+  await page.goto(root+"/#register");await page.locator("input[name=fullName]").fill("Khách DEMO");await page.locator("input[name=email]").fill("customer-browser@example.test");await page.locator("input[name=password]").fill("CustomerDemo-Only-2026");await page.locator("#authForm button").click();await page.waitForURL("**/#movies");await page.locator("#logout").waitFor();pass("Đăng ký và đăng nhập CUSTOMER");
+  await page.getByRole("link",{name:"Giữ ghế",exact:true}).first().click();await page.locator("#realSeatGrid button.available").first().waitFor();await page.locator("#liveState").getByText("Đang cập nhật ghế trực tiếp.",{exact:true}).waitFor();await page.locator("#realSeatGrid button.available.standard").first().click();assert.match(await page.locator("#realTotal").innerText(),/80[.\s]?000/);pass("Chọn ghế WebSocket và giá 80.000 đồng");await screenshot("02-seats");
+  await page.locator("#realHold").click();await page.waitForURL("**/#real-checkout/*");await page.locator("#mockSuccess").waitFor();pass("Giữ ghế và tạo đơn API");await screenshot("03-held");
+  await page.locator("#mockSuccess").click();await page.locator("#content .pill").filter({hasText:"CONFIRMED"}).first().waitFor({timeout:25000});pass("Thanh toán MOCK chuyển CONFIRMED");
+  for(let i=0;i<10&&!await page.locator("[data-qr]").count();i++){if(await page.locator("#retryTickets").count())await page.locator("#retryTickets").click();await page.waitForTimeout(400)}
+  await page.locator("[data-qr]").first().click();await page.locator("img[alt='QR vé']").waitFor();assert.equal(await page.locator("img[alt='QR vé']").evaluate(x=>x.complete&&x.naturalWidth>0),true);pass("QR vé tải từ API");await page.locator("img[alt='QR vé']").scrollIntoViewIfNeeded();await screenshot("04-ticket");
+  const [ticketPdf]=await Promise.all([page.waitForEvent("download"),page.locator("[data-pdf]").first().click()]);const pdf=path.join(output,"ticket-test.pdf");await ticketPdf.saveAs(pdf);assert.equal(fs.readFileSync(pdf).subarray(0,5).toString(),"%PDF-");pass("PDF vé mở đúng định dạng");
+  if(await page.locator("#reloadInvoice").count())await page.locator("#reloadInvoice").click();await page.locator("#printInvoice").waitFor();pass("Hóa đơn đã phát hành");await page.locator("#printInvoice").scrollIntoViewIfNeeded();await screenshot("04b-invoice");
+  await page.getByRole("link",{name:"Vé của tôi",exact:true}).click();await page.getByRole("link",{name:"Xem đơn thật"}).waitFor();pass("Lịch sử đơn đúng chủ");
+  await page.locator("#logout").click();await login("admin@example.test",process.env.DEMO_ADMIN_PASSWORD);pass("Đăng nhập ADMIN");
+  await page.getByRole("link",{name:"Bán vé tại quầy",exact:true}).click();await page.getByRole("link",{name:"Tại quầy",exact:true}).first().click();await page.locator("#realSeatGrid button.available.standard").first().click();await page.locator("#realHold").click();await page.waitForURL("**/#real-checkout/*");await page.getByRole("button",{name:"Xác nhận thu tiền mặt (demo)"}).click();await page.locator("#content .pill").filter({hasText:"CONFIRMED"}).first().waitFor({timeout:25000});pass("Quầy chọn ghế thật, thu CASH demo");await screenshot("05-counter");
+  await page.getByRole("link",{name:"Quản trị",exact:true}).click();await page.getByText("Biểu đồ doanh thu thuần theo phim").waitFor();await page.locator("#reportBody").getByText("160.000 ₫",{exact:true}).first().waitFor({timeout:20000});pass("Dashboard đối soát 160.000 đồng");await screenshot("06-report");
+  const [excel]=await Promise.all([page.waitForEvent("download"),page.locator("#exportRevenue").click()]);let xlsx=path.join(output,"report-test.xlsx");await excel.saveAs(xlsx);assert.equal(fs.readFileSync(xlsx).subarray(0,2).toString(),"PK");pass("Xuất Excel trên trình duyệt");
+  await page.getByRole("link",{name:"Check-in QR",exact:true}).click();await page.locator("#qrToken").fill("invalid-qr-demo");await page.getByRole("button",{name:"Soát vé",exact:true}).click();await page.waitForFunction(()=>document.querySelector("#checkinResult").textContent.length>0);assert.ok(!(await page.locator("#checkinResult").innerText()).includes("thành công"));pass("Soát vé từ chối QR sai");await screenshot("07-checkin");
+  const adminToken=await page.evaluate(()=>JSON.parse(sessionStorage.getItem("cinema-auth-session")).accessToken);
+  const authHeader={Authorization:"Bearer "+adminToken};
+  async function api(path,body){const r=body?await page.request.post(root+"/api/v1"+path,{headers:authHeader,data:body}):await page.request.get(root+"/api/v1"+path,{headers:authHeader});assert.ok(r.ok(),path+" -> "+r.status());return r.json();}
+  const movies=await api("/movies"),rooms=await api("/auditoriums"),room=rooms[0];
+  const show=await api("/showtimes",{movieId:movies[0].id,auditoriumId:room.id,startsAt:new Date(Date.now()+20*60000).toISOString(),basePrice:80000,format:room.format});
+  await api("/users/staff",{fullName:"Nhân viên DEMO",email:"staff-browser@example.test",password:"StaffDemo-Only-2026",cinemaId:room.cinemaId});
+  const prep=show.id;
+  await page.locator("#logout").click();await login("staff-browser@example.test","StaffDemo-Only-2026");
+  assert.equal(await page.getByRole("link",{name:"Quản trị",exact:true}).count(),0);pass("STAFF không có quyền quản trị");
+  await page.getByRole("link",{name:"Bán vé tại quầy",exact:true}).click();await page.locator("a[href='#real-seat/"+prep+"/counter']").click();await page.locator("#realSeatGrid button.available.standard").first().click();await page.locator("#realHold").click();await page.waitForURL("**/#real-checkout/*");
+  await page.getByRole("button",{name:"Xác nhận thu tiền mặt (demo)"}).click();await page.locator("#content .pill").filter({hasText:"CONFIRMED"}).first().waitFor({timeout:25000});pass("STAFF bán vé suất đúng rạp");
+  const id=new URL(page.url()).hash.split("/")[1];let ticket;
+  for(let i=0;i<20;i++){const rows=await page.evaluate(async id=>CinemaAuth.authorized("/tickets/by-reservation/"+id),id);if(rows.length){ticket=rows[0];break}await page.waitForTimeout(300)}
+  assert.ok(ticket?.qrToken,"Vé chưa phát hành");
+  await page.getByRole("link",{name:"Check-in QR",exact:true}).click();await page.locator("#qrToken").fill(ticket.qrToken);await page.getByRole("button",{name:"Soát vé",exact:true}).click();await page.getByText("Soát vé thành công:",{exact:false}).waitFor();pass("STAFF soát QR hợp lệ");await screenshot("08-valid-checkin");
+  await page.locator("#qrToken").fill(ticket.qrToken);await page.getByRole("button",{name:"Soát vé",exact:true}).click();await page.waitForFunction(()=>{const x=document.querySelector("#checkinResult").textContent;return x.length>0&&!x.includes("Soát vé thành công")});pass("QR đã sử dụng bị từ chối");await screenshot("09-repeat-checkin");
+  assert.deepEqual(errors,[]);pass("Không lỗi JavaScript runtime");console.log("PASSED "+count+" browser checks.");
+ }finally{const recording=page.video();await context.close();if(recording){const source=await recording.path();fs.copyFileSync(source,path.join(output,"demo-recording.webm"));console.log("Video saved");}await browser.close()}
+})().catch(e=>{console.error(e.message);process.exitCode=1});
