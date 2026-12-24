@@ -8,3 +8,7 @@
 .git
 *.docx
 *.xlsx
+
+**/*.log
+tests
+tests-k6

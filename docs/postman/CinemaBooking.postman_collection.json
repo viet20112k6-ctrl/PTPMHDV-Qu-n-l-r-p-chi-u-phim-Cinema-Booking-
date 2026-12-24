@@ -1,0 +1,335 @@
+{
+  "info": {
+    "description": "Chỉ chạy trên môi trường thử nghiệm do người dùng tạo. Chạy từng yêu cầu; giữ/hủy ghế thay đổi dữ liệu demo.",
+    "name": "Cinema Booking — API demo",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "value": "http://localhost:5090",
+      "key": "baseUrl"
+    },
+    {
+      "value": "",
+      "key": "email"
+    },
+    {
+      "value": "",
+      "key": "password"
+    },
+    {
+      "value": "",
+      "key": "accessToken"
+    },
+    {
+      "value": "",
+      "key": "showtimeId"
+    },
+    {
+      "value": "",
+      "key": "seatId"
+    },
+    {
+      "value": "",
+      "key": "reservationId"
+    }
+  ],
+  "item": [
+    {
+      "item": [
+        {
+          "name": "Gateway health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/gateway-health",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Danh sách phim",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/movies",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Thể loại",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/genres",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Rạp",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/cinemas",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Suất chiếu",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/showtimes",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Sơ đồ ghế",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/showtimes/{{showtimeId}}/seat-map",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ],
+      "name": "Kiểm tra hệ thống"
+    },
+    {
+      "item": [
+        {
+          "name": "Đăng nhập demo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "value": "application/json",
+                "key": "Content-Type"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\r\n  \"password\": \"{{password}}\",\r\n  \"email\": \"{{email}}\"\r\n}",
+              "mode": "raw"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) pm.collectionVariables.set(\"accessToken\", pm.response.json().accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Thông tin tài khoản",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/users/me",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "value": "{{accessToken}}",
+                  "type": "string",
+                  "key": "token"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "name": "Xác thực"
+    },
+    {
+      "item": [
+        {
+          "name": "Giữ ghế demo (tạo đơn)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "value": "{{$guid}}",
+                "key": "Idempotency-Key"
+              },
+              {
+                "value": "application/json",
+                "key": "Content-Type"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/bookings/hold",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "value": "{{accessToken}}",
+                  "type": "string",
+                  "key": "token"
+                }
+              ]
+            },
+            "body": {
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\r\n  \"showtimeId\": \"{{showtimeId}}\",\r\n  \"channel\": \"ONLINE\",\r\n  \"seatIds\": [\r\n    \"{{seatId}}\"\r\n  ]\r\n}",
+              "mode": "raw"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) pm.collectionVariables.set(\"reservationId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chi tiết đơn",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/bookings/{{reservationId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "value": "{{accessToken}}",
+                  "type": "string",
+                  "key": "token"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Đơn của tôi",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/bookings/me",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "value": "{{accessToken}}",
+                  "type": "string",
+                  "key": "token"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Hủy giữ ghế demo",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/bookings/{{reservationId}}/hold",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "value": "{{accessToken}}",
+                  "type": "string",
+                  "key": "token"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "name": "Đặt và hủy giữ ghế"
+    },
+    {
+      "item": [
+        {
+          "name": "Vé theo đơn",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/tickets/by-reservation/{{reservationId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "value": "{{accessToken}}",
+                  "type": "string",
+                  "key": "token"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Hóa đơn theo đơn",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/invoices/by-reservation/{{reservationId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "value": "{{accessToken}}",
+                  "type": "string",
+                  "key": "token"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Báo cáo doanh thu ADMIN",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/reports/revenue/summary",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "value": "{{accessToken}}",
+                  "type": "string",
+                  "key": "token"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "name": "Vé và báo cáo"
+    }
+  ]
+}
