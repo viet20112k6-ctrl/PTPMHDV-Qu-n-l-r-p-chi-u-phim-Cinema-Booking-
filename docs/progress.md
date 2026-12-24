@@ -34,7 +34,7 @@
 ## Giai đoạn 3 (tuần 5–6) — Thanh toán, phát hành, soát và hoàn/đổi vé
 
 ### 5. Thanh toán và điều phối giao dịch
-- [ ] **5.1 Thanh toán:** giao dịch thử nghiệm hoặc giả lập, thông báo IPN, chống xử lý lặp.
+- [ ] **5.1 Thanh toán:** 90%: tạo phiên thanh toán MOCK từ đơn của chủ tài khoản, lấy số tiền đã khóa từ Booking, chống xử lý lặp, callback HMAC mô phỏng, ghi outbox payment.succeeded/failed, nối giao diện. 153/153 kiểm tra đạt với kho bộ nhớ. Chưa chạy PostgreSQL thật; chưa xác nhận đơn/hoàn tiền vì Saga ở 5.2.
 - [ ] **5.2 Xác nhận đơn qua Kafka:** hộp thư sự kiện (Outbox), điều phối giao dịch (Saga), xử lý thanh toán lỗi và hết hạn.
 - [ ] **5.3 Hóa đơn và bán vé tại quầy:** thu tiền mặt.
 

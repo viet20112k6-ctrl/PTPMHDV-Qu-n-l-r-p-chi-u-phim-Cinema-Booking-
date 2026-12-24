@@ -1,5 +1,6 @@
-param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6")
+param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment)
 $ErrorActionPreference='Stop'
+if($IncludePayment){$IncludeBooking=$true;if($ShortHoldTest){throw "Không dùng TTL ngắn kiểm thử thanh toán."}}
 if($LoadTest){if($ShortHoldTest){throw "Không dùng TTL ngắn cho k6."};$IncludeBooking=$true}
 if($ShortHoldTest){if($RealDatabase){throw "Chế độ hết hạn ngắn chỉ dành cho bộ nhớ kiểm thử."};$IncludeBooking=$true}
 if($IncludeBooking){$IncludeShowtime=$true}
@@ -7,8 +8,8 @@ if($IncludeShowtime){$IncludeCinema=$true;$IncludeMovies=$true}
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new()
 $root=Split-Path $PSScriptRoot -Parent
 function Get-Port {$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);$l.Start();try{return $l.LocalEndpoint.Port}finally{$l.Stop()}}
-$ap=Get-Port;$gp=Get-Port;$fp=Get-Port;$mp=Get-Port;$cp=Get-Port;$sp=Get-Port;$bp=Get-Port
-$auth="http://127.0.0.1:$ap";$gateway="http://127.0.0.1:$gp";$front="http://127.0.0.1:$fp";$movie="http://127.0.0.1:$mp";$cinema="http://127.0.0.1:$cp";$showtime="http://127.0.0.1:$sp";$booking="http://127.0.0.1:$bp"
+$ap=Get-Port;$gp=Get-Port;$fp=Get-Port;$mp=Get-Port;$cp=Get-Port;$sp=Get-Port;$bp=Get-Port;$pp=Get-Port
+$auth="http://127.0.0.1:$ap";$gateway="http://127.0.0.1:$gp";$front="http://127.0.0.1:$fp";$movie="http://127.0.0.1:$mp";$cinema="http://127.0.0.1:$cp";$showtime="http://127.0.0.1:$sp";$booking="http://127.0.0.1:$bp";$payment="http://127.0.0.1:$pp"
 $env:ASPNETCORE_ENVIRONMENT='Development'
 $env:Logging__LogLevel__Yarp="Warning";$env:Logging__LogLevel__System__Net__Http__HttpClient="Warning"
 $env:Secrets__Jwt=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
@@ -16,6 +17,7 @@ $env:Service__Name='auth'
 $env:Service__RequireDatabase=if($RealDatabase){'true'}else{'false'}
 $env:Auth__UseMemoryForTests=if($RealDatabase){'false'}else{'true'}
 # RealDatabase only accepts explicit isolated DB configuration; never run against user data.
+if($RealDatabase -and $IncludePayment -and (!$env:PaymentTestConnectionString -or $env:PaymentTestConnectionString -notmatch 'Database=csdl_thanh_toan_test(?:;|$)')){throw 'Cần PaymentTestConnectionString cho CSDL riêng csdl_thanh_toan_test.'}
 if($RealDatabase -and $IncludeBooking -and (!$env:BookingTestConnectionString -or $env:BookingTestConnectionString -notmatch 'Database=csdl_dat_ve_test(?:;|$)' -or !$env:BookingTestRedis)){throw 'Cần BookingTestConnectionString cho CSDL riêng csdl_dat_ve_test và BookingTestRedis cho Redis thử nghiệm riêng.'}
 if($RealDatabase -and $IncludeShowtime -and (!$env:ShowtimeTestConnectionString -or $env:ShowtimeTestConnectionString -notmatch 'Database=csdl_suat_chieu_test(?:;|$)')){throw 'Cần ShowtimeTestConnectionString cho CSDL riêng csdl_suat_chieu_test.'}
 if($RealDatabase -and $IncludeCinema -and (!$env:CinemaTestConnectionString -or $env:CinemaTestConnectionString -notmatch 'Database=csdl_rap_test(?:;|$)')){throw 'Cần CinemaTestConnectionString cho CSDL riêng csdl_rap_test.'}
@@ -31,6 +33,7 @@ $env:ReverseProxy__Clusters__cinema__Destinations__default__Address="$cinema/"
 $env:ReverseProxy__Clusters__showtime__Destinations__default__Address="$showtime/"
 $env:Services__Movie="$movie/";$env:Services__Cinema="$cinema/";$env:Services__Showtime="$showtime/"
 $env:ReverseProxy__Clusters__booking__Destinations__default__Address="$booking/"
+$env:ReverseProxy__Clusters__payment__Destinations__default__Address="$payment/";$env:Services__Booking="$booking/";$env:Secrets__PaymentCallback=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
 $procs=@();$passed=0
 function Start-App($folder,$dll,$url,$suffix=""){
  $dir=Join-Path $root "RapChieuPhim\$folder"
@@ -54,6 +57,7 @@ try{
  if($IncludeCinema){$env:Service__Name="cinema";$env:Cinema__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:CinemaTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $cinema ".cinema";Wait-Ready "$cinema/health"}
  if($IncludeShowtime){$env:Service__Name="showtime";$env:Showtime__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:ShowtimeTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $showtime ".showtime";Wait-Ready "$showtime/health"}
  if($IncludeBooking){$env:Service__Name="booking";$env:Booking__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};$env:Booking__TestHoldSeconds=if($ShortHoldTest){"3"}else{"600"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:BookingTestConnectionString;$env:Redis__Connection=$env:BookingTestRedis};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $booking ".booking";Wait-Ready "$booking/health"}
+ if($IncludePayment){$env:Service__Name="payment";$env:Payment__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:PaymentTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $payment ".payment";Wait-Ready "$payment/health"}
  $procs+=Start-App 'RapChieuPhim' 'RapChieuPhim.dll' $front
  $procs+=Start-App 'Gateway' 'Gateway.dll' $gateway
  Wait-Ready "$auth/health";Wait-Ready "$front/health";Wait-Ready "$gateway/gateway-health"
@@ -308,6 +312,38 @@ try{
    $after=Call GET $path 200;if(($after|Where-Object seatId -eq $targetSeat).status -ne 'HELD'){throw 'Không có đúng ghế giữ thành công sau tải.'}
    $script:passed++;Write-Host 'PASS k6 500 requests: exactly 1 hold / 499 conflicts and no unexpected errors'
   }finally{if(Test-Path -LiteralPath $tokenFile){Remove-Item -LiteralPath $tokenFile -Force}}
+ }
+ if($IncludePayment){
+  $seatId=$standard[0].seatId;$h=@{showtimeId=$bookable.id;seatIds=@($seatId);channel='ONLINE'}
+  $held=Call POST '/api/v1/bookings/hold' 200 $h $s.accessToken $gateway 'payment-hold'
+  $pay=@{reservationId=$held.id;method='MOCK'}
+  Call POST '/api/v1/payments' 401 $pay $null $gateway 'payment-unauth'|Out-Null
+  Call POST '/api/v1/payments' 404 $pay $admin.accessToken $gateway 'payment-not-owned'|Out-Null
+  Call POST '/api/v1/payments' 400 $pay $s.accessToken|Out-Null
+  Call POST '/api/v1/payments' 400 @{reservationId=$held.id;method='VNPAY'} $s.accessToken $gateway 'payment-real-disabled'|Out-Null
+  $payment1=Call POST '/api/v1/payments' 200 $pay $s.accessToken $gateway 'payment-first'
+  if($payment1.amount -ne $held.total -or $payment1.status -ne 'PENDING'){throw 'Số tiền thanh toán không lấy từ đơn.'}
+  $replay=Call POST '/api/v1/payments' 200 $pay $s.accessToken $gateway 'payment-first'
+  if($replay.id -ne $payment1.id){throw 'Tạo giao dịch lặp.'}
+  Call POST '/api/v1/payments' 409 $pay $s.accessToken $gateway 'payment-second'|Out-Null
+  Call GET "/api/v1/payments/$($payment1.id)" 404 $null $admin.accessToken|Out-Null
+  Call POST "/api/v1/payments/$($payment1.id)/mock-complete" 404 @{success=$true} $admin.accessToken|Out-Null
+  $failed=Call POST "/api/v1/payments/$($payment1.id)/mock-complete" 200 @{success=$false} $s.accessToken
+  if($failed.status -ne 'FAILED'){throw 'Kết quả thất bại sai.'}
+  Call POST "/api/v1/payments/$($payment1.id)/mock-complete" 409 @{success=$true} $s.accessToken|Out-Null
+  $payment2=Call POST '/api/v1/payments' 200 $pay $s.accessToken $gateway 'payment-retry'
+  $cb=@{paymentId=$payment2.id;callbackId='cb-'+$tag;success=$true;signature=('0'*64)}
+  Call POST '/api/v1/payments/callback' 401 $cb|Out-Null
+  $canonical="$($cb.paymentId)|$($cb.callbackId)|true";$mac=[Security.Cryptography.HMACSHA256]::new([Text.Encoding]::UTF8.GetBytes($env:Secrets__PaymentCallback));try{$cb.signature=[Convert]::ToHexString($mac.ComputeHash([Text.Encoding]::UTF8.GetBytes($canonical)))}finally{$mac.Dispose()}
+  $paid=Call POST '/api/v1/payments/callback' 200 $cb
+  if($paid.status -ne 'SUCCESS'){throw 'Callback ký đúng không thành công.'}
+  $dup=Call POST '/api/v1/payments/callback' 200 $cb;if($dup.id -ne $paid.id -or $dup.status -ne 'SUCCESS'){throw 'Callback lặp xử lý sai.'}
+  Call GET "/api/v1/payments/$($paid.id)" 200 $null $s.accessToken|Out-Null
+  Call POST '/api/v1/payments' 409 $pay $s.accessToken $gateway 'payment-after-success'|Out-Null
+  $still=Call GET "/api/v1/bookings/$($held.id)" 200 $null $s.accessToken
+  if($still.status -ne 'HELD'){throw '5.1 không được tự xác nhận đơn trước Saga.'}
+  Call DELETE "/api/v1/bookings/$($held.id)/hold" 204 $null $s.accessToken|Out-Null
+  Call POST '/api/v1/payments' 409 $pay $s.accessToken $gateway 'payment-cancelled'|Out-Null
  }
  Write-Host "PASSED $passed HTTP checks. Storage: $(if($RealDatabase){'isolated PostgreSQL'}else{'test memory only'})."
 }finally{

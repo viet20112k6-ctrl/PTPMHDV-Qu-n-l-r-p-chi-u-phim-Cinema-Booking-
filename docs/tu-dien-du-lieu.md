@@ -106,7 +106,7 @@ Tất cả tên cơ sở dữ liệu, bảng, cột và chỉ mục dùng tiến
 
 | Bảng | Tên cột tiếng Việt (theo thứ tự trong SQL) |
 |---|---|
-| `thanh_toan` | `ma`, `ma_don_dat_ve`, `ma_nguoi_dung`, `phuong_thuc`, `so_tien`, `trang_thai`, `ma_giao_dich_nha_cung_cap`, `khoa_chong_xu_ly_lap`, `tao_luc`, `hoan_tat_luc` |
+| `thanh_toan` | `ma`, `ma_don_dat_ve`, `ma_nguoi_dung`, `phuong_thuc`, `so_tien`, `trang_thai`, `ma_giao_dich_nha_cung_cap`, `khoa_chong_xu_ly_lap`, `tao_luc`, `hoan_tat_luc`, `het_han_luc` |
 | `hoa_don` | `ma`, `ma_don_dat_ve`, `ma_thanh_toan`, `tong_tien`, `phat_hanh_luc` |
 | `phan_hoi_thanh_toan` | `nha_cung_cap`, `ma_phan_hoi`, `ma_thanh_toan`, `nhan_luc` |
 | `su_kien_cho_gui` | `ma_su_kien`, `ma_doi_tuong`, `loai_su_kien`, `phien_ban`, `noi_dung`, `ma_tuong_quan`, `xay_ra_luc`, `gui_luc`, `so_lan_thu`, `thu_lai_luc` |
