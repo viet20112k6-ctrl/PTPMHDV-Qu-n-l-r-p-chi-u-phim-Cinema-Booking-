@@ -28,7 +28,9 @@
         "payment.refunded",
         "ticket.issued",
         "ticket.checked_in",
-        "ticket.cancelled"
+        "ticket.cancelled",
+        "booking.cancelled",
+        "booking.payment_rejected"
       ]
     },
     "version": {

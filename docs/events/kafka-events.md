@@ -3,12 +3,14 @@ Topic: `cinema.events.v1` (partition key = aggregateId). Envelope theo event-env
 | Event | Producer | Consumer | Payload tối thiểu |
 |---|---|---|---|
 | showtime.created | showtime | booking/report | showtimeId,movieId,auditoriumId,startsAt,endsAt |
-| booking.held/expired | booking | realtime | reservationId,showtimeId,seatIds,status,expiresAt |
+| booking.held/expired/cancelled | booking | realtime | reservationId,showtimeId,seatIds,status,expiresAt |
 | payment.succeeded/failed | payment | booking | paymentId,reservationId,amount,status |
 | booking.confirmed | booking | ticket/report | reservationId,userId,showtimeId,items,total |
 | ticket.issued | ticket | notification | ticketId,reservationId,seatLabel,showtimeId,userId |
 | booking.refund_requested | booking | payment | reservationId,refundId,amount |
+| booking.payment_rejected | booking | payment | paymentId,reservationId,amount,reason |
 | payment.refunded | payment | booking/report | paymentId,reservationId,refundId,amount |
 | booking.refunded/exchanged | booking | ticket/report | reservationId,newReservationId?,amount |
 | ticket.checked_in/cancelled | ticket | report | ticketId,reservationId,status |
 Schema là hợp đồng thiết kế mục 2.5, chưa khẳng định mọi producer/consumer đã triển khai.
+Mục 5.2: publisher/consumer Booking và Payment đã được viết; topic DLQ cinema.events.v1.dlq. Luồng thử nghiệm đã xác nhận Inbox chống lặp và bù trừ; chưa chạy broker Kafka thật.

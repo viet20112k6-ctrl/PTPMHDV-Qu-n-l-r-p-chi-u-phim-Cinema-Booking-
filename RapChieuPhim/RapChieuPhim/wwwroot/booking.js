@@ -29,20 +29,21 @@ window.CinemaRealBooking=(()=>{
  }
  async function checkout(id){
   try{let r=await CinemaAuth.authorized("/bookings/"+id);if(route()!=="real-checkout/"+id)return;
-   target.innerHTML=title("Đơn giữ ghế "+r.id,"Giá đã chốt từ máy chủ")+'<div class="panel"><span class="pill">'+esc(r.status)+'</span>'+r.items.map(i=>'<p>'+esc(i.label)+' · '+money(i.lockedPrice)+'</p>').join("")+'<h3>Tổng tiền: '+money(r.total)+'</h3><p id="realRemaining"></p>'+(r.status==="HELD"?'<button class="secondary" id="realCancel">Hủy giữ ghế</button><div id="mockPay"><p class="muted">Thanh toán mô phỏng, không thu tiền thật.</p><button id="mockSuccess">Giả lập thành công</button> <button class="secondary" id="mockFail">Giả lập thất bại</button><p id="mockPayStatus" aria-live="polite"></p></div>':'')+'</div>';
-   if(r.status==="HELD"){const update=()=>{let ms=Math.max(0,Date.parse(r.expiresAt)-Date.now());$("#realRemaining").textContent="Còn "+Math.floor(ms/60000)+":"+String(Math.floor(ms/1000)%60).padStart(2,"0");if(!ms){clearInterval(timer);timer=null;void checkout(id)}};update();if(Date.parse(r.expiresAt)>Date.now())timer=setInterval(update,1000);
+   target.innerHTML=title("Đơn "+r.id,"Giá đã chốt từ máy chủ")+'<div class="panel"><span class="pill">'+esc(r.status)+'</span>'+r.items.map(i=>'<p>'+esc(i.label)+' · '+money(i.lockedPrice)+'</p>').join("")+'<h3>Tổng tiền: '+money(r.total)+'</h3><p id="realRemaining"></p>'+ (["HELD","PENDING_PAYMENT"].includes(r.status)?(r.status==="HELD"?'<button class="secondary" id="realCancel">Hủy giữ ghế</button>':'')+'<div id="mockPay"><p class="muted">Thanh toán mô phỏng, không thu tiền thật.</p><button id="mockSuccess">Giả lập thành công</button> <button class="secondary" id="mockFail">Giả lập thất bại</button><p id="mockPayStatus" aria-live="polite"></p></div>':'')+'</div>';
+   if(["HELD","PENDING_PAYMENT"].includes(r.status)){let lastCheck=0,checking=false;const update=()=>{if(!checking&&Date.now()-lastCheck>2000){checking=true;lastCheck=Date.now();CinemaAuth.authorized("/bookings/"+id).then(next=>{if(route()==="real-checkout/"+id&&next.status!==r.status){clearInterval(timer);timer=null;void checkout(id)}}).catch(()=>{}).finally(()=>checking=false)}let ms=Math.max(0,Date.parse(r.expiresAt)-Date.now());$("#realRemaining").textContent="Còn "+Math.floor(ms/60000)+":"+String(Math.floor(ms/1000)%60).padStart(2,"0");if(!ms){clearInterval(timer);timer=null;void checkout(id)}};update();if(Date.parse(r.expiresAt)>Date.now())timer=setInterval(update,1000);
     const storage="cinema-mock-payment-"+id;let payRef;try{payRef=JSON.parse(sessionStorage.getItem(storage)||"null")}catch{}
+    if(!payRef&&r.paymentId)payRef={id:r.paymentId,key:crypto.randomUUID()};
     async function pay(success){const a=$("#mockSuccess"),b=$("#mockFail"),status=$("#mockPayStatus");a.disabled=b.disabled=true;try{
      if(!payRef){payRef={key:crypto.randomUUID()};sessionStorage.setItem(storage,JSON.stringify(payRef))}
      let p=payRef.id?await CinemaAuth.authorized("/payments/"+payRef.id):await CinemaAuth.authorized("/payments","POST",{reservationId:id,method:"MOCK"},{"Idempotency-Key":payRef.key});
      payRef.id=p.id;sessionStorage.setItem(storage,JSON.stringify(payRef));
      if(p.status==="PENDING")p=await CinemaAuth.authorized("/payments/"+p.id+"/mock-complete","POST",{success});
-     if(p.status==="SUCCESS"){status.textContent="Thanh toán mô phỏng thành công. Chờ xử lý xác nhận đơn ở mục 5.2; chưa phát vé.";return}
-     status.textContent="Kết quả: "+p.status+". Chưa thu tiền thật.";if(p.status==="FAILED"){payRef=null;sessionStorage.removeItem(storage);a.disabled=b.disabled=false}
+     if(p.status==="SUCCESS"){status.textContent="Thanh toán mô phỏng thành công. Đang chờ Saga xác nhận đơn.";return}
+     status.textContent="Kết quả: "+p.status+". Chưa thu tiền thật.";if(p.status==="FAILED"){status.textContent="Thanh toán thất bại; đang chờ Saga nhả ghế.";a.disabled=b.disabled=true}
     }catch(e){notify(e.message,true);a.disabled=b.disabled=false}}
     $("#mockSuccess").onclick=()=>pay(true);$("#mockFail").onclick=()=>pay(false);
-    if(payRef?.id)try{let p=await CinemaAuth.authorized("/payments/"+payRef.id);if(p.status==="SUCCESS"&&$("#mockPayStatus")){$("#mockPayStatus").textContent="Thanh toán mô phỏng thành công; chờ xác nhận đơn ở 5.2.";$("#mockSuccess").disabled=$("#mockFail").disabled=true}}catch{}
-    $("#realCancel").onclick=async()=>{try{await CinemaAuth.authorized("/bookings/"+id+"/hold","DELETE");await render()}catch(e){notify(e.message,true)}};
+    if(payRef?.id)try{let p=await CinemaAuth.authorized("/payments/"+payRef.id);if(p.status==="SUCCESS"&&$("#mockPayStatus")){$("#mockPayStatus").textContent="Thanh toán mô phỏng thành công; đang chờ xác nhận đơn.";$("#mockSuccess").disabled=$("#mockFail").disabled=true}}catch{}
+    const cancel=$("#realCancel");if(cancel)cancel.onclick=async()=>{try{await CinemaAuth.authorized("/bookings/"+id+"/hold","DELETE");await render()}catch(e){notify(e.message,true)}};
    }
   }catch(e){target.innerHTML=title("Không tìm thấy đơn");notify(e.message,true)}
  }
