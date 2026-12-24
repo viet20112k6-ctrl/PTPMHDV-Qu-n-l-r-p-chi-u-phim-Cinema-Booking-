@@ -1,0 +1,69 @@
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using DAL;
+using Model;
+public sealed class BookingCatalog(IHttpClientFactory factory) {
+ async Task<T> Get<T>(string client,string path){
+  try{using var r=await factory.CreateClient(client).GetAsync(path);if(r.StatusCode==System.Net.HttpStatusCode.NotFound)throw new BusinessException(404,"SHOWTIME_NOT_FOUND","Không tìm thấy suất chiếu.");if(r.StatusCode==System.Net.HttpStatusCode.Conflict)throw new BusinessException(409,"SHOWTIME_CLOSED","Suất chiếu không mở bán.");if(!r.IsSuccessStatusCode)throw new BusinessException(503,"CATALOG_UNAVAILABLE","Dịch vụ danh mục chưa sẵn sàng.");return await r.Content.ReadFromJsonAsync<T>()??throw new BusinessException(503,"CATALOG_UNAVAILABLE","Dữ liệu danh mục không hợp lệ.");}
+  catch(HttpRequestException){throw new BusinessException(503,"CATALOG_UNAVAILABLE","Không kết nối được dịch vụ danh mục.");}catch(TaskCanceledException){throw new BusinessException(503,"CATALOG_UNAVAILABLE","Dịch vụ danh mục phản hồi quá chậm.");}
+ }
+ public Task<Showtime> Show(Guid id)=>Get<Showtime>("showtime",$"/api/v1/showtimes/{id}");
+ public Task<Seat[]> Seats(Guid room)=>Get<Seat[]>("cinema",$"/api/v1/auditoriums/{room}/seats");
+ public Task<Quote[]> Prices(Guid id)=>Get<Quote[]>("showtime",$"/api/v1/showtimes/{id}/price");
+ public async Task<Auditorium> Room(Guid id)=>(await Get<Auditorium[]>("cinema","/api/v1/auditoriums")).FirstOrDefault(r=>r.Id==id&&r.Active)??throw new BusinessException(409,"ROOM_CLOSED","Phòng đã ngừng hoạt động.");
+}
+public sealed class BookingEndpoints(IBookingRepository repo,ISeatLocks locks,BookingCatalog catalog){
+ static readonly TimeSpan HoldTime=TimeSpan.FromMinutes(10);
+ public static void Configure(WebApplicationBuilder b,bool requireDb){
+  AuthEndpoints.ConfigureJwt(b);b.Services.AddHttpClient("showtime",c=>{c.BaseAddress=new Uri(b.Configuration["Services:Showtime"]??"http://localhost:5104/");c.Timeout=TimeSpan.FromSeconds(5);});
+  b.Services.AddHttpClient("cinema",c=>{c.BaseAddress=new Uri(b.Configuration["Services:Cinema"]??"http://localhost:5103/");c.Timeout=TimeSpan.FromSeconds(5);});b.Services.AddSingleton<BookingCatalog>();b.Services.AddSingleton<BookingEndpoints>();
+  if(b.Environment.IsDevelopment()&&b.Configuration.GetValue<bool>("Booking:UseMemoryForTests")&&!requireDb){b.Services.AddSingleton<IBookingRepository,TestBookingRepository>();b.Services.AddSingleton<ISeatLocks,TestSeatLocks>();}
+  else{b.Services.AddSingleton<IBookingRepository,BookingRepository>();b.Services.AddSingleton<ISeatLocks>(_=>new RedisSeatLocks(b.Configuration["Redis:Connection"]));}
+ }
+ static Guid User(ClaimsPrincipal p)=>Guid.TryParse(p.FindFirstValue("sub"),out var id)?id:throw new BusinessException(401,"INVALID_TOKEN","JWT không hợp lệ.");
+ static BusinessException Invalid()=>new(400,"INVALID_HOLD","Chọn 1–8 ghế khác nhau và kênh hợp lệ; cần mã chống lặp.");
+ static BusinessException Closed()=>new(409,"SHOWTIME_CLOSED","Suất chiếu không còn đủ thời gian giữ ghế 10 phút.");
+ async Task<(Showtime Show,Seat[] Seats,Dictionary<Guid,decimal> Prices)> Details(Guid id){
+  var show=await catalog.Show(id);
+  if(show.Status!="OPEN"||show.StartsAt<=DateTimeOffset.UtcNow)throw Closed();
+  var seats=await catalog.Seats(show.AuditoriumId);var prices=(await catalog.Prices(id)).ToDictionary(p=>p.SeatId,p=>p.Price);
+  if(seats.Any(s=>!prices.ContainsKey(s.Id)))throw new BusinessException(503,"PRICE_MISSING","Chưa có giá đầy đủ cho sơ đồ ghế.");
+  return(show,seats,prices);
+ }
+ async Task<SeatState[]> MapSeats(Guid id){
+  var d=await Details(id);await repo.Expire();var active=(await repo.Active(id)).ToDictionary(s=>s.SeatId,s=>s.Status);
+  return d.Seats.Select(s=>new SeatState(s.Id,s.Label,s.RowNumber,s.ColumnNumber,s.SeatType,d.Prices[s.Id],active.GetValueOrDefault(s.Id,"AVAILABLE"),s.PairId)).ToArray();
+ }
+ async Task<Reservation> Hold(HoldInput input,string key,ClaimsPrincipal p){
+  var user=User(p);var ids=input.SeatIds??[];string channel=(input.Channel??"").Trim().ToUpperInvariant();
+  if(input.ShowtimeId==Guid.Empty||ids.Length is <1 or >8||ids.Contains(Guid.Empty)||ids.Distinct().Count()!=ids.Length||channel is not ("ONLINE" or "COUNTER")||string.IsNullOrWhiteSpace(key)||key.Length>120)throw Invalid();
+  if(channel=="COUNTER"&&!p.IsInRole("STAFF")&&!p.IsInRole("ADMIN"))throw new BusinessException(403,"FORBIDDEN","Chỉ nhân viên hoặc quản trị được bán tại quầy.");
+  ids=ids.OrderBy(x=>x).ToArray();var hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{input.ShowtimeId:N}:{channel}:{string.Join(',',ids)}")));
+  await repo.Expire();var prior=await repo.Idempotent(user,key,hash);if(prior is not null)return prior;
+  var d=await Details(input.ShowtimeId);if(d.Show.StartsAt<DateTimeOffset.UtcNow+HoldTime)throw Closed();
+  if(channel=="COUNTER"&&p.IsInRole("STAFF")&&(await catalog.Room(d.Show.AuditoriumId)).CinemaId.ToString()!=p.FindFirstValue("cinemaId"))throw new BusinessException(403,"WRONG_CINEMA","Nhân viên không thuộc rạp của suất chiếu.");
+  var selected=d.Seats.Where(s=>ids.Contains(s.Id)).ToArray();if(selected.Length!=ids.Length)throw Invalid();
+  foreach(var s in selected.Where(s=>s.SeatType=="COUPLE"))if(s.PairId is null||selected.Count(x=>x.PairId==s.PairId)!=2)throw new BusinessException(400,"COUPLE_REQUIRED","Cần giữ đủ cặp ghế đôi.");
+  var id=Guid.NewGuid();var expiry=DateTimeOffset.UtcNow+HoldTime;
+  if(!await locks.Acquire(d.Show.Id,id,ids,HoldTime)){prior=await repo.Idempotent(user,key,hash);return prior??throw new BusinessException(409,"SEAT_UNAVAILABLE","Một hoặc nhiều ghế đã được giữ.");}
+  try{
+   var items=selected.Select(s=>new BookingItem(Guid.NewGuid(),s.Id,s.Label,d.Prices[s.Id])).ToArray();
+   var result=await repo.Hold(new Reservation(id,user,d.Show.Id,"HELD",items.Sum(x=>x.LockedPrice),expiry,0,items),channel,key,hash);
+   if(result.Id!=id)await locks.Release(d.Show.Id,id,ids);return result;
+  }catch{await locks.Release(d.Show.Id,id,ids);throw;}
+ }
+ async Task<Reservation> Find(Guid user,Guid id){await repo.Expire();return await repo.Find(user,id)??throw new BusinessException(404,"BOOKING_NOT_FOUND","Không tìm thấy đơn của bạn.");}
+ async Task Cancel(Guid user,Guid id){await repo.Expire();var r=await repo.Cancel(user,id);await locks.Release(r.ShowtimeId,r.Id,r.Items.Select(x=>x.SeatId).ToArray());}
+ public static void Map(WebApplication app){
+  app.UseAuthentication();app.UseAuthorization();
+  app.MapGet("/api/v1/showtimes/{id:guid}/seat-map",async(Guid id,BookingEndpoints b)=>Results.Ok(await b.MapSeats(id)));
+  var g=app.MapGroup("/api/v1/bookings").RequireAuthorization();
+  g.MapPost("/hold",async(HoldInput i,HttpContext ctx,BookingEndpoints b)=>Results.Ok(await b.Hold(i,ctx.Request.Headers["Idempotency-Key"].ToString(),ctx.User)));
+  g.MapGet("/me",async(ClaimsPrincipal p,BookingEndpoints b)=>Results.Ok(await b.List(User(p))));
+  g.MapGet("/{id:guid}",async(Guid id,ClaimsPrincipal p,BookingEndpoints b)=>Results.Ok(await b.Find(User(p),id)));
+  g.MapDelete("/{id:guid}/hold",async(Guid id,ClaimsPrincipal p,BookingEndpoints b)=>{await b.Cancel(User(p),id);return Results.NoContent();});
+ }
+ async Task<IReadOnlyList<Reservation>> List(Guid user){await repo.Expire();return await repo.List(user);}
+}

@@ -1,17 +1,19 @@
-param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime)
+param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking)
 $ErrorActionPreference='Stop'
+if($IncludeBooking){$IncludeShowtime=$true}
 if($IncludeShowtime){$IncludeCinema=$true;$IncludeMovies=$true}
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new()
 $root=Split-Path $PSScriptRoot -Parent
 function Get-Port {$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);$l.Start();try{return $l.LocalEndpoint.Port}finally{$l.Stop()}}
-$ap=Get-Port;$gp=Get-Port;$fp=Get-Port;$mp=Get-Port;$cp=Get-Port;$sp=Get-Port
-$auth="http://127.0.0.1:$ap";$gateway="http://127.0.0.1:$gp";$front="http://127.0.0.1:$fp";$movie="http://127.0.0.1:$mp";$cinema="http://127.0.0.1:$cp";$showtime="http://127.0.0.1:$sp"
+$ap=Get-Port;$gp=Get-Port;$fp=Get-Port;$mp=Get-Port;$cp=Get-Port;$sp=Get-Port;$bp=Get-Port
+$auth="http://127.0.0.1:$ap";$gateway="http://127.0.0.1:$gp";$front="http://127.0.0.1:$fp";$movie="http://127.0.0.1:$mp";$cinema="http://127.0.0.1:$cp";$showtime="http://127.0.0.1:$sp";$booking="http://127.0.0.1:$bp"
 $env:ASPNETCORE_ENVIRONMENT='Development'
 $env:Secrets__Jwt=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
 $env:Service__Name='auth'
 $env:Service__RequireDatabase=if($RealDatabase){'true'}else{'false'}
 $env:Auth__UseMemoryForTests=if($RealDatabase){'false'}else{'true'}
 # RealDatabase only accepts explicit isolated DB configuration; never run against user data.
+if($RealDatabase -and $IncludeBooking -and (!$env:BookingTestConnectionString -or $env:BookingTestConnectionString -notmatch 'Database=csdl_dat_ve_test(?:;|$)' -or !$env:BookingTestRedis)){throw 'Cần BookingTestConnectionString cho CSDL riêng csdl_dat_ve_test và BookingTestRedis cho Redis thử nghiệm riêng.'}
 if($RealDatabase -and $IncludeShowtime -and (!$env:ShowtimeTestConnectionString -or $env:ShowtimeTestConnectionString -notmatch 'Database=csdl_suat_chieu_test(?:;|$)')){throw 'Cần ShowtimeTestConnectionString cho CSDL riêng csdl_suat_chieu_test.'}
 if($RealDatabase -and $IncludeCinema -and (!$env:CinemaTestConnectionString -or $env:CinemaTestConnectionString -notmatch 'Database=csdl_rap_test(?:;|$)')){throw 'Cần CinemaTestConnectionString cho CSDL riêng csdl_rap_test.'}
 if($RealDatabase -and $IncludeMovies -and (!$env:MovieTestConnectionString -or $env:MovieTestConnectionString -notmatch 'Database=csdl_phim_test(?:;|$)')){throw 'Cần MovieTestConnectionString cho CSDL riêng csdl_phim_test.'}
@@ -24,7 +26,8 @@ $env:ReverseProxy__Clusters__frontend__Destinations__default__Address="$front/"
 $env:ReverseProxy__Clusters__movie__Destinations__default__Address="$movie/"
 $env:ReverseProxy__Clusters__cinema__Destinations__default__Address="$cinema/"
 $env:ReverseProxy__Clusters__showtime__Destinations__default__Address="$showtime/"
-$env:Services__Movie="$movie/";$env:Services__Cinema="$cinema/"
+$env:Services__Movie="$movie/";$env:Services__Cinema="$cinema/";$env:Services__Showtime="$showtime/"
+$env:ReverseProxy__Clusters__booking__Destinations__default__Address="$booking/"
 $procs=@();$passed=0
 function Start-App($folder,$dll,$url,$suffix=""){
  $dir=Join-Path $root "RapChieuPhim\$folder"
@@ -33,9 +36,9 @@ function Start-App($folder,$dll,$url,$suffix=""){
  return $p
 }
 function Wait-Ready($url){for($i=0;$i -lt 40;$i++){try{$r=Invoke-WebRequest $url -TimeoutSec 2 -SkipHttpErrorCheck;if($r.StatusCode -eq 200){return}}catch{};Start-Sleep -Milliseconds 500};throw "Không khởi động: $url"}
-function Call($method,$path,$expected,$body=$null,$token=$null,$base=$gateway){
+function Call($method,$path,$expected,$body=$null,$token=$null,$base=$gateway,$idemKey=$null){
  $args=@{Uri="$base$path";Method=$method;SkipHttpErrorCheck=$true;TimeoutSec=15}
- if($token){$args.Headers=@{Authorization="Bearer $token"}}
+ if($token){$args.Headers=@{Authorization="Bearer $token"}};if($idemKey){if(!$args.Headers){$args.Headers=@{}};$args.Headers["Idempotency-Key"]=$idemKey}
  if($null -ne $body){$args.ContentType='application/json';$args.Body=ConvertTo-Json $body -Compress}
  $r=Invoke-WebRequest @args
  if($r.StatusCode -ne $expected){throw "$method $path - mong đợi $expected, nhận $($r.StatusCode): $($r.Content)"}
@@ -47,6 +50,7 @@ try{
  if($IncludeMovies){$env:Service__Name="movie";$env:Movie__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:MovieTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $movie ".movie";Wait-Ready "$movie/health"}
  if($IncludeCinema){$env:Service__Name="cinema";$env:Cinema__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:CinemaTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $cinema ".cinema";Wait-Ready "$cinema/health"}
  if($IncludeShowtime){$env:Service__Name="showtime";$env:Showtime__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:ShowtimeTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $showtime ".showtime";Wait-Ready "$showtime/health"}
+ if($IncludeBooking){$env:Service__Name="booking";$env:Booking__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:BookingTestConnectionString;$env:Redis__Connection=$env:BookingTestRedis};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $booking ".booking";Wait-Ready "$booking/health"}
  $procs+=Start-App 'RapChieuPhim' 'RapChieuPhim.dll' $front
  $procs+=Start-App 'Gateway' 'Gateway.dll' $gateway
  Wait-Ready "$auth/health";Wait-Ready "$front/health";Wait-Ready "$gateway/gateway-health"
@@ -187,8 +191,44 @@ try{
   Call POST "/api/v1/showtimes/$($show.id)/cancel" 403 $null $worker.accessToken|Out-Null
   Call POST "/api/v1/showtimes/$($show.id)/cancel" 200 $null $admin.accessToken|Out-Null
   Call GET "/api/v1/showtimes/$($show.id)/price" 409|Out-Null
-  Call POST '/api/v1/showtimes' 200 $i $admin.accessToken|Out-Null
+  $bookable=Call POST '/api/v1/showtimes' 200 $i $admin.accessToken
   Call GET '/showtime.js' 200|Out-Null
+ }
+ if($IncludeBooking){
+  $path="/api/v1/showtimes/$($bookable.id)/seat-map"
+  $seatMap=Call GET $path 200
+  if($seatMap.Count -ne 8 -or ($seatMap|Where-Object status -ne 'AVAILABLE')){throw 'Sơ đồ ban đầu sai.'}
+  $standard=@($seatMap|Where-Object type -eq 'STANDARD');$couple=@($seatMap|Where-Object type -eq 'COUPLE')
+  $h=@{showtimeId=$bookable.id;seatIds=@($standard[0].seatId);channel='ONLINE'}
+  Call POST '/api/v1/bookings/hold' 401 $h $null $gateway 'no-auth'|Out-Null
+  Call POST '/api/v1/bookings/hold' 400 $h $s.accessToken|Out-Null
+  $bad=$h.Clone();$bad.seatIds=@([Guid]::NewGuid().ToString());Call POST '/api/v1/bookings/hold' 400 $bad $s.accessToken $gateway 'invalid-seat'|Out-Null
+  $bad=$h.Clone();$bad.seatIds=@($couple[0].seatId);Call POST '/api/v1/bookings/hold' 400 $bad $s.accessToken $gateway 'one-couple'|Out-Null
+  $bad=$h.Clone();$bad.channel='COUNTER';Call POST '/api/v1/bookings/hold' 403 $bad $s.accessToken $gateway 'customer-counter'|Out-Null
+  Call POST '/api/v1/bookings/hold' 403 $bad $worker.accessToken $gateway 'wrong-cinema'|Out-Null
+  $hold=Call POST '/api/v1/bookings/hold' 200 $h $s.accessToken $gateway 'first-hold'
+  $remaining=([DateTimeOffset]$hold.expiresAt-[DateTimeOffset]::UtcNow).TotalSeconds
+  if($hold.status -ne 'HELD' -or $hold.items.Count -ne 1 -or $hold.total -ne $standard[0].price -or $remaining -lt 580 -or $remaining -gt 600){throw 'Đơn giữ sai dữ liệu hoặc TTL.'}
+  $same=Call POST '/api/v1/bookings/hold' 200 $h $s.accessToken $gateway 'first-hold';if($same.id -ne $hold.id){throw 'Không chống lặp.'}
+  $bad=$h.Clone();$bad.seatIds=@($standard[1].seatId)
+  Call POST '/api/v1/bookings/hold' 409 $bad $s.accessToken $gateway 'first-hold'|Out-Null
+  Call POST '/api/v1/bookings/hold' 409 $h $admin.accessToken $gateway 'other-same-seat'|Out-Null
+  Call POST '/api/v1/bookings/hold' 409 $bad $s.accessToken $gateway 'same-user-second-online'|Out-Null
+  $map=Call GET $path 200;if(($map|Where-Object seatId -eq $standard[0].seatId).status -ne 'HELD'){throw 'Không hiển thị ghế đã giữ.'}
+  Call GET "/api/v1/bookings/$($hold.id)" 404 $null $admin.accessToken|Out-Null
+  Call GET "/api/v1/bookings/$($hold.id)" 200 $null $s.accessToken|Out-Null
+  $list=Call GET '/api/v1/bookings/me' 200 $null $s.accessToken;if(!($list|Where-Object id -eq $hold.id)){throw 'Không thấy đơn trong danh sách.'}
+  Call DELETE "/api/v1/bookings/$($hold.id)/hold" 404 $null $admin.accessToken|Out-Null
+  Call DELETE "/api/v1/bookings/$($hold.id)/hold" 204 $null $s.accessToken|Out-Null
+  $map=Call GET $path 200;if(($map|Where-Object seatId -eq $standard[0].seatId).status -ne 'AVAILABLE'){throw 'Chưa nhả ghế sau hủy.'}
+  $other=Call POST '/api/v1/bookings/hold' 200 $h $admin.accessToken $gateway 'other-after-cancel'
+  Call DELETE "/api/v1/bookings/$($hold.id)/hold" 204 $null $s.accessToken|Out-Null
+  $map=Call GET $path 200;if(($map|Where-Object seatId -eq $standard[0].seatId).status -ne 'HELD'){throw 'Hủy lặp đã nhả nhầm khóa của người khác.'}
+  $pair=@($couple|Where-Object pairId -eq $couple[0].pairId)
+  $pairInput=@{showtimeId=$bookable.id;seatIds=@($pair.seatId);channel='ONLINE'}
+  $p2=Call POST '/api/v1/bookings/hold' 200 $pairInput $s.accessToken $gateway 'pair-hold';if($p2.items.Count -ne 2){throw 'Thiếu cặp ghế.'}
+  Call DELETE "/api/v1/bookings/$($p2.id)/hold" 204 $null $s.accessToken|Out-Null
+  Call GET '/booking.js' 200|Out-Null
  }
  Write-Host "PASSED $passed HTTP checks. Storage: $(if($RealDatabase){'isolated PostgreSQL'}else{'test memory only'})."
 }finally{
