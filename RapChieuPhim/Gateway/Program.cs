@@ -19,8 +19,22 @@ builder.Services.AddAuthorization(o=>{
  o.AddPolicy("Staff",p=>p.RequireRole("STAFF","ADMIN"));
 });
 builder.Services.AddReverseProxy().LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"));
-builder.Services.AddRateLimiter(o=>{o.RejectionStatusCode=429;o.AddPolicy("gateway",ctx=>RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString()??"unknown",_=>new FixedWindowRateLimiterOptions{PermitLimit=1000,Window=TimeSpan.FromMinutes(1),QueueLimit=0}));o.GlobalLimiter=PartitionedRateLimiter.Create<HttpContext,string>(ctx=>ctx.Request.Path.StartsWithSegments("/api/v1/auth")?RateLimitPartition.GetFixedWindowLimiter("auth:"+(ctx.Connection.RemoteIpAddress?.ToString()??"unknown"),_=>new FixedWindowRateLimiterOptions{PermitLimit=30,Window=TimeSpan.FromMinutes(1),QueueLimit=0}):RateLimitPartition.GetNoLimiter("other"));});
-var app=builder.Build();app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();
+var holdLimit=Math.Clamp(builder.Configuration.GetValue("Gateway:HoldPerMinute",15),1,1000);
+builder.Services.AddRateLimiter(o=>{
+ o.RejectionStatusCode=429;
+ o.OnRejected=async (ctx,ct)=>{ctx.HttpContext.Response.StatusCode=429;if(ctx.Lease.TryGetMetadata(MetadataName.RetryAfter,out var retry))ctx.HttpContext.Response.Headers.RetryAfter=Math.Max(1,(int)Math.Ceiling(retry.TotalSeconds)).ToString();await ctx.HttpContext.Response.WriteAsJsonAsync(new{status=429,code="RATE_LIMITED",title="Quá nhiều yêu cầu. Vui lòng thử lại sau.",traceId=ctx.HttpContext.TraceIdentifier},ct);};
+ o.AddPolicy("gateway",ctx=>RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString()??"unknown",_=>new FixedWindowRateLimiterOptions{PermitLimit=1000,Window=TimeSpan.FromMinutes(1),QueueLimit=0}));
+ o.GlobalLimiter=PartitionedRateLimiter.Create<HttpContext,string>(ctx=>{
+  var ip=ctx.Connection.RemoteIpAddress?.ToString()??"unknown";
+  if(ctx.Request.Path.StartsWithSegments("/api/v1/auth"))return RateLimitPartition.GetFixedWindowLimiter("auth:"+ip,_=>new FixedWindowRateLimiterOptions{PermitLimit=30,Window=TimeSpan.FromMinutes(1),QueueLimit=0});
+  if(HttpMethods.IsPost(ctx.Request.Method)&&ctx.Request.Path.Equals("/api/v1/bookings/hold",StringComparison.OrdinalIgnoreCase)){
+   var sub=ctx.User.Identity?.IsAuthenticated==true?ctx.User.FindFirst("sub")?.Value:null;
+   return RateLimitPartition.GetFixedWindowLimiter("hold:"+(sub??ip),_=>new FixedWindowRateLimiterOptions{PermitLimit=holdLimit,Window=TimeSpan.FromMinutes(1),QueueLimit=0});
+  }
+  return RateLimitPartition.GetNoLimiter("other");
+ });
+});
+var app=builder.Build();app.UseAuthentication();app.UseRateLimiter();app.UseAuthorization();
 app.MapGet("/gateway-health",()=>new {status="UP",service="gateway"});
 app.MapReverseProxy().RequireRateLimiting("gateway");
 app.Run();

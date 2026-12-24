@@ -54,7 +54,7 @@
 - [ ] **8.2 Bảng tổng quan doanh thu:** 90%: dashboard quản trị lọc ngày, thẻ tổng gộp/hoàn/đổi/thuần/vé, biểu đồ theo phim, bảng phim/suất/ngày và xuất Excel ClosedXML 3 sheet. 333/333 kiểm tra; số tiền trong Excel khớp API, chưa thử hạ tầng thật/trình duyệt.
 
 ### 9. Chất lượng và vận hành
-- [ ] **9.1 Bảo vệ và chịu lỗi API:** giới hạn tần suất đặt vé, ngắt mạch khi lỗi, thử lại.
+- [ ] **9.1 Bảo vệ và chịu lỗi API:** 90%: giới hạn giữ ghế theo tài khoản (15/phút mặc định), auth theo IP, 429 JSON/Retry-After, retry chỉ GET/HEAD và circuit breaker 5 lỗi/15 giây, thử hồi phục. 103/103 kiểm tra HTTP + 6/6 kiểm tra resilience đạt; chưa thử hạ tầng triển khai thật.
 - [ ] **9.2 Dữ liệu mẫu và giám sát:** theo dõi hệ thống bằng OpenTelemetry, Prometheus, Grafana.
 - [ ] **9.3 Kiểm thử:** kiểm thử đơn vị và tích hợp với PostgreSQL, Redis, Kafka.
 - [ ] **9.4 Tài liệu, tích hợp tự động và đóng gói:** Swagger, Postman, GitHub Actions, Docker.
