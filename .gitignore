@@ -13,3 +13,9 @@
 *.pfx
 *.p12
 ~$*
+
+# Tài liệu, video bàn giao cá nhân chỉ giữ cục bộ.
+*.docx
+*.xlsx
+*.pptx
+*.webm

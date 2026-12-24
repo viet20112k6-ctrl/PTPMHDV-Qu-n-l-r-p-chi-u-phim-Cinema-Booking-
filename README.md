@@ -26,3 +26,5 @@ Mỗi dịch vụ dùng một vai trò và cơ sở dữ liệu riêng trong Doc
 Xem [kế hoạch và tiến độ 33 mục bằng tiếng Việt](docs/progress.md) để biết công việc đã thực hiện, mục đang dở và bước kế tiếp.
 
 [Hướng dẫn cài đặt, vận hành và sử dụng theo vai trò](docs/huong-dan-cai-dat-su-dung.md) · [Kiểm thử tích hợp](docs/sprint-4/kiem-thu-tich-hop.md) · [CI và tài liệu API](docs/sprint-4/9.4-CI-Docker-API.md).
+
+**Demo không cần Docker:** từ thư mục gốc sau khi build, chạy pwsh -NoProfile -File scripts/run-demo-local.ps1 -DemoOnly, mở http://127.0.0.1:5090. Dữ liệu bộ nhớ và thanh toán mô phỏng; không gửi email thật. Xem [nghiệm thu trình duyệt](docs/sprint-4/10.2-Nghiem-thu-ban-giao.md).
