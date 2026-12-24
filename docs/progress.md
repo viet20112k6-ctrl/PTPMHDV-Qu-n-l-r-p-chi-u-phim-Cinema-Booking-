@@ -45,7 +45,7 @@
 
 ### 7. Hoàn và đổi vé
 - [ ] **7.1 Hoàn vé:** 85%: chính sách cấu hình 24h/2h, báo giá, khóa vé REFUND_PENDING, Saga hoàn MOCK hoặc CASH sau xác nhận thủ công, chỉ nhả ghế khi hoàn thành, hủy vé. 264/264 kiểm tra + 5 kiểm tra biên đạt, chưa thử Kafka/PostgreSQL/Redis thật.
-- [ ] **7.2 Đổi vé:** sang suất hoặc ghế khác, xử lý chênh lệch tiền.
+- [ ] **7.2 Đổi vé:** 85%: chọn suất/ghế mới, tính chênh lệch + phí, giữ ghế mới trước, khóa vé cũ, Saga đổi MOCK; thành công phát vé/hóa đơn mới và hủy vé cũ, lỗi hoặc quá hạn khôi phục vé cũ. 306/306 kiểm tra, 116/116 thử hết hạn/bù trừ; chưa thử hạ tầng thật, đổi CASH/VNPAY chưa hỗ trợ.
 
 ## Giai đoạn 4 (tuần 7–8) — Báo cáo, chất lượng và bàn giao
 

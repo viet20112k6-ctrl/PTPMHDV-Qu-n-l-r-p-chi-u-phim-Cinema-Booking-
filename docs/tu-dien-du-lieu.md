@@ -94,6 +94,7 @@ Tất cả tên cơ sở dữ liệu, bảng, cột và chỉ mục dùng tiến
 | Bảng | Tên cột tiếng Việt (theo thứ tự trong SQL) |
 |---|---|
 | `don_dat_ve` | `ma`, `ma_nguoi_dung`, `ma_suat_chieu`, `trang_thai`, `kenh`, `tong_tien`, `tao_luc`, `het_han_luc`, `phien_ban`, `ma_don_goc`, `ma_thanh_toan` |
+| `yeu_cau_doi_ve` | `ma`, `ma_don_cu`, `ma_don_moi`, `chenh_lech`, `phi_doi`, `trang_thai`, `noi_dung`, `tao_luc` |
 | `chi_tiet_dat_ve` | `ma`, `ma_don_dat_ve`, `ma_ghe`, `ky_hieu`, `gia_da_chot` |
 | `giu_ghe_hieu_luc` | `ma_suat_chieu`, `ma_ghe`, `ma_don_dat_ve`, `trang_thai`, `het_han_luc` |
 | `chinh_sach_hoan_ve` | `ma`, `so_gio_hoan_toan_bo`, `so_gio_hoan_mot_phan`, `phan_tram_hoan_mot_phan`, `phi_doi_ve` |
@@ -108,6 +109,7 @@ Tất cả tên cơ sở dữ liệu, bảng, cột và chỉ mục dùng tiến
 |---|---|
 | `thanh_toan` | `ma`, `ma_don_dat_ve`, `ma_nguoi_dung`, `phuong_thuc`, `so_tien`, `trang_thai`, `ma_giao_dich_nha_cung_cap`, `khoa_chong_xu_ly_lap`, `tao_luc`, `hoan_tat_luc`, `het_han_luc` |
 | `hoan_tien` | `ma`, `ma_thanh_toan`, `ma_don_dat_ve`, `so_tien`, `trang_thai`, `tao_luc`, `hoan_tat_luc` |
+| `giao_dich_doi_ve` | `ma`, `ma_thanh_toan_cu`, `ma_thanh_toan_moi`, `ma_don_moi`, `chenh_lech`, `phi_doi`, `trang_thai` |
 | `hoa_don` | `ma`, `ma_don_dat_ve`, `ma_thanh_toan`, `tong_tien`, `phat_hanh_luc` |
 | `phan_hoi_thanh_toan` | `nha_cung_cap`, `ma_phan_hoi`, `ma_thanh_toan`, `nhan_luc` |
 | `su_kien_cho_gui` | `ma_su_kien`, `ma_doi_tuong`, `loai_su_kien`, `phien_ban`, `noi_dung`, `ma_tuong_quan`, `xay_ra_luc`, `gui_luc`, `so_lan_thu`, `thu_lai_luc` |
@@ -117,7 +119,7 @@ Tất cả tên cơ sở dữ liệu, bảng, cột và chỉ mục dùng tiến
 
 | Bảng | Tên cột tiếng Việt (theo thứ tự trong SQL) |
 |---|---|
-| `ve` | `ma`, `ma_don_dat_ve`, `ma_chi_tiet_dat_ve`, `ma_suat_chieu`, `ma_rap`, `ma_ghe`, `ky_hieu_ghe`, `ma_chu_ve`, `bat_dau_luc`, `ket_thuc_luc`, `chu_ky_qr`, `trang_thai`, `phat_hanh_luc`, `soat_ve_luc`, `ten_phim`, `ten_rap`, `ten_phong`, `ma_yeu_cau_hoan_ve` |
+| `ve` | `ma`, `ma_don_dat_ve`, `ma_chi_tiet_dat_ve`, `ma_suat_chieu`, `ma_rap`, `ma_ghe`, `ky_hieu_ghe`, `ma_chu_ve`, `bat_dau_luc`, `ket_thuc_luc`, `chu_ky_qr`, `trang_thai`, `phat_hanh_luc`, `soat_ve_luc`, `ten_phim`, `ten_rap`, `ten_phong`, `ma_yeu_cau_hoan_ve`, `ma_yeu_cau_doi_ve` |
 | `nhat_ky_soat_ve` | `ma_ve`, `ma_nhan_vien`, `soat_ve_luc` |
 | `su_kien_cho_gui` | `ma_su_kien`, `ma_doi_tuong`, `loai_su_kien`, `phien_ban`, `noi_dung`, `ma_tuong_quan`, `xay_ra_luc`, `gui_luc`, `so_lan_thu`, `thu_lai_luc` |
 | `su_kien_da_xu_ly` | `ma_su_kien`, `xu_ly_luc` |

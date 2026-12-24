@@ -31,7 +31,10 @@
         "ticket.cancelled",
         "booking.cancelled",
         "booking.payment_rejected",
-        "invoice.issued"
+        "invoice.issued",
+        "booking.exchange_requested",
+        "payment.exchange_settled",
+        "booking.exchange_failed"
       ]
     },
     "version": {
