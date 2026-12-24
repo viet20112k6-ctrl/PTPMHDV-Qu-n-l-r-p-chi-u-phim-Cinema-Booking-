@@ -136,8 +136,10 @@ Tất cả tên cơ sở dữ liệu, bảng, cột và chỉ mục dùng tiến
 
 | Bảng | Tên cột tiếng Việt (theo thứ tự trong SQL) |
 |---|---|
-| `doanh_thu_phim_theo_ngay` | `ma_phim`, `ngay`, `ten_phim`, `doanh_thu_gop`, `tien_da_hoan`, `so_ve_da_ban` |
-| `thong_ke_suat_chieu` | `ma_suat_chieu`, `ma_phim`, `bat_dau_luc`, `doanh_thu_gop`, `tien_da_hoan`, `so_ve_da_ban`, `tong_so_ghe` |
+| `doanh_thu_phim_theo_ngay` | `ma_phim`, `ngay`, `ten_phim`, `doanh_thu_gop`, `tien_da_hoan`, `so_ve_da_ban`, `dieu_chinh_doi_ve` |
+| `thong_ke_suat_chieu` | `ma_suat_chieu`, `ma_phim`, `bat_dau_luc`, `doanh_thu_gop`, `tien_da_hoan`, `so_ve_da_ban`, `tong_so_ghe`, `dieu_chinh_doi_ve` |
+| `du_lieu_don_bao_cao` | `ma_don_dat_ve`, `ma_suat_chieu`, `ma_phim`, `ten_phim`, `bat_dau_luc`, `tong_tien`, `so_ve`, `tong_so_ghe` |
+| `but_toan_doanh_thu` | `ma_su_kien`, `khoa_nghiep_vu`, `ma_don_dat_ve`, `ma_suat_chieu`, `ma_phim`, `ten_phim`, `xay_ra_luc`, `ngay`, `bat_dau_luc`, `doanh_thu_gop`, `tien_da_hoan`, `dieu_chinh_doi_ve`, `so_ve_da_ban`, `tong_so_ghe` |
 | `su_kien_cho_gui` | `ma_su_kien`, `ma_doi_tuong`, `loai_su_kien`, `phien_ban`, `noi_dung`, `ma_tuong_quan`, `xay_ra_luc`, `gui_luc`, `so_lan_thu`, `thu_lai_luc` |
 | `su_kien_da_xu_ly` | `ma_su_kien`, `xu_ly_luc` |
 

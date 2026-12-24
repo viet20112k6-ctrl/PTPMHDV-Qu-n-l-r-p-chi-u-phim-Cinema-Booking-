@@ -17,7 +17,8 @@ if(service=="booking")BookingEndpoints.Configure(builder,requireDb);
 if(service=="payment")PaymentEndpoints.Configure(builder,requireDb);
 if(service=="ticket")TicketEndpoints.Configure(builder,requireDb);
 if(service=="notification")NotificationEndpoints.Configure(builder,requireDb);
-if(service is "booking" or "payment" or "ticket" or "notification")SagaDispatcher.Configure(builder,service,requireDb);
+if(service=="report")ReportEndpoints.Configure(builder,requireDb);
+if(service is "booking" or "payment" or "ticket" or "notification" or "report")SagaDispatcher.Configure(builder,service,requireDb);
 var app=builder.Build();
 app.UseExceptionHandler(h=>h.Run(async ctx=>{var error=ctx.Features.Get<IExceptionHandlerFeature>()?.Error;var e=error as BusinessException; if(error is Npgsql.NpgsqlException)e=new BusinessException(503,"DATABASE_UNAVAILABLE","Cơ sở dữ liệu chưa sẵn sàng.");ctx.Response.StatusCode=e?.Status??500;await ctx.Response.WriteAsJsonAsync(new {status=ctx.Response.StatusCode,code=e?.Code??"SERVER_ERROR",title=e?.Message??"Internal service error",traceId=ctx.TraceIdentifier});}));
 app.Use(async (ctx,next)=>{
@@ -34,7 +35,8 @@ if(service=="booking")BookingEndpoints.Map(app);
 if(service=="payment")PaymentEndpoints.Map(app);
 if(service=="ticket")TicketEndpoints.Map(app);
 if(service=="notification")NotificationEndpoints.Map(app);
-if(service is "booking" or "payment" or "ticket" or "notification")SagaDispatcher.MapTestBridge(app,service,requireDb);
+if(service=="report")ReportEndpoints.Map(app);
+if(service is "booking" or "payment" or "ticket" or "notification" or "report")SagaDispatcher.MapTestBridge(app,service,requireDb);
 // Each independent process will register only its service's endpoints during Sprint 2–4.
 app.MapGet("/service",()=>new {service,framework=".NET 10",database=ServiceNames.DatabaseName(service),stage="Sprint 1.2.1"});
 app.Run();
