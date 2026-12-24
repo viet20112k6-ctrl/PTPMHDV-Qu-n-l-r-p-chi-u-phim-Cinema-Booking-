@@ -2,7 +2,7 @@
 window.CinemaMovies=(()=>{
  async function get(path){let r=await fetch("/api/v1"+path);if(!r.ok)throw Error("Không tải được danh mục phim ("+r.status+").");return r.json()}
  const list=()=>get("/movies"),genres=()=>get("/genres");
- async function catalog(container){try{const [movies,gs]=await Promise.all([list(),genres()]);container.innerHTML=movies.length?'<div class="grid">'+movies.map(m=>'<article class="card"><span class="tag">'+esc(m.rating)+'</span> <span class="tag">'+esc(gs.filter(g=>m.genreIds.includes(g.id)).map(g=>g.name).join(", "))+'</span><h3>'+esc(m.title)+'</h3><p class="muted">'+m.durationMinutes+' phút · '+esc(m.description)+'</p><p class="muted">Lịch chiếu sẽ nối API ở mục 3.4.</p></article>').join("")+'</div>':'<p class="muted">Chưa có phim trong danh mục thật.</p>'}catch(e){container.textContent=e.message}}
+ async function catalog(container){try{const [movies,gs]=await Promise.all([list(),genres()]);container.innerHTML=movies.length?'<div class="grid">'+movies.map(m=>'<article class="card"><span class="tag">'+esc(m.rating)+'</span> <span class="tag">'+esc(gs.filter(g=>m.genreIds.includes(g.id)).map(g=>g.name).join(", "))+'</span><h3>'+esc(m.title)+'</h3><p class="muted">'+m.durationMinutes+' phút · '+esc(m.description)+'</p></article>').join("")+'</div>':'<p class="muted">Chưa có phim trong danh mục thật.</p>';const shows=document.createElement("section");shows.innerHTML='<h3>Lịch chiếu thật</h3><div>Đang tải...</div>';container.append(shows);void CinemaShowtimes.catalog(shows.querySelector("div"),movies)}catch(e){container.textContent=e.message}}
  async function admin(p){try{
   const [movies,gs]=await Promise.all([list(),genres()]);
   if(!p.isConnected)return;

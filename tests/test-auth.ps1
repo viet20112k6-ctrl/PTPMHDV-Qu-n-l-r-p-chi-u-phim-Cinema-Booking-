@@ -1,16 +1,18 @@
-param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema)
+param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime)
 $ErrorActionPreference='Stop'
+if($IncludeShowtime){$IncludeCinema=$true;$IncludeMovies=$true}
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new()
 $root=Split-Path $PSScriptRoot -Parent
 function Get-Port {$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);$l.Start();try{return $l.LocalEndpoint.Port}finally{$l.Stop()}}
-$ap=Get-Port;$gp=Get-Port;$fp=Get-Port;$mp=Get-Port;$cp=Get-Port
-$auth="http://127.0.0.1:$ap";$gateway="http://127.0.0.1:$gp";$front="http://127.0.0.1:$fp";$movie="http://127.0.0.1:$mp";$cinema="http://127.0.0.1:$cp"
+$ap=Get-Port;$gp=Get-Port;$fp=Get-Port;$mp=Get-Port;$cp=Get-Port;$sp=Get-Port
+$auth="http://127.0.0.1:$ap";$gateway="http://127.0.0.1:$gp";$front="http://127.0.0.1:$fp";$movie="http://127.0.0.1:$mp";$cinema="http://127.0.0.1:$cp";$showtime="http://127.0.0.1:$sp"
 $env:ASPNETCORE_ENVIRONMENT='Development'
 $env:Secrets__Jwt=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
 $env:Service__Name='auth'
 $env:Service__RequireDatabase=if($RealDatabase){'true'}else{'false'}
 $env:Auth__UseMemoryForTests=if($RealDatabase){'false'}else{'true'}
 # RealDatabase only accepts explicit isolated DB configuration; never run against user data.
+if($RealDatabase -and $IncludeShowtime -and (!$env:ShowtimeTestConnectionString -or $env:ShowtimeTestConnectionString -notmatch 'Database=csdl_suat_chieu_test(?:;|$)')){throw 'Cần ShowtimeTestConnectionString cho CSDL riêng csdl_suat_chieu_test.'}
 if($RealDatabase -and $IncludeCinema -and (!$env:CinemaTestConnectionString -or $env:CinemaTestConnectionString -notmatch 'Database=csdl_rap_test(?:;|$)')){throw 'Cần CinemaTestConnectionString cho CSDL riêng csdl_rap_test.'}
 if($RealDatabase -and $IncludeMovies -and (!$env:MovieTestConnectionString -or $env:MovieTestConnectionString -notmatch 'Database=csdl_phim_test(?:;|$)')){throw 'Cần MovieTestConnectionString cho CSDL riêng csdl_phim_test.'}
 if($RealDatabase -and (!$env:ConnectionStrings__ServiceDb -or $env:ConnectionStrings__ServiceDb -notmatch 'Database=csdl_xac_thuc_test(?:;|$)')){throw 'Cần CSDL thử nghiệm csdl_xac_thuc_test riêng đã khởi tạo schema.'}
@@ -21,6 +23,8 @@ $env:ReverseProxy__Clusters__auth__Destinations__default__Address="$auth/"
 $env:ReverseProxy__Clusters__frontend__Destinations__default__Address="$front/"
 $env:ReverseProxy__Clusters__movie__Destinations__default__Address="$movie/"
 $env:ReverseProxy__Clusters__cinema__Destinations__default__Address="$cinema/"
+$env:ReverseProxy__Clusters__showtime__Destinations__default__Address="$showtime/"
+$env:Services__Movie="$movie/";$env:Services__Cinema="$cinema/"
 $procs=@();$passed=0
 function Start-App($folder,$dll,$url,$suffix=""){
  $dir=Join-Path $root "RapChieuPhim\$folder"
@@ -42,6 +46,7 @@ try{
  $procs+=Start-App 'CinemaAPI' 'Clime.dll' $auth
  if($IncludeMovies){$env:Service__Name="movie";$env:Movie__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:MovieTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $movie ".movie";Wait-Ready "$movie/health"}
  if($IncludeCinema){$env:Service__Name="cinema";$env:Cinema__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:CinemaTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $cinema ".cinema";Wait-Ready "$cinema/health"}
+ if($IncludeShowtime){$env:Service__Name="showtime";$env:Showtime__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:ShowtimeTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $showtime ".showtime";Wait-Ready "$showtime/health"}
  $procs+=Start-App 'RapChieuPhim' 'RapChieuPhim.dll' $front
  $procs+=Start-App 'Gateway' 'Gateway.dll' $gateway
  Wait-Ready "$auth/health";Wait-Ready "$front/health";Wait-Ready "$gateway/gateway-health"
@@ -144,6 +149,46 @@ try{
   if(Compare-Object ($seats.id|Sort-Object) ($after.id|Sort-Object)){throw 'Mã ghế đã bị thay đổi.'}
   Call GET "/api/v1/auditoriums/$([Guid]::NewGuid())/seats" 404|Out-Null
   Call GET '/cinema.js' 200|Out-Null
+ }
+ if($IncludeShowtime){
+  $film=Call POST '/api/v1/movies' 200 @{title="Lịch chiếu $tag";description='Kiểm thử';durationMinutes=120;rating='T13';genreIds=@($g.id)} $admin.accessToken
+  Call GET '/api/v1/showtimes' 200|Out-Null
+  Call GET '/api/v1/price-rules' 200|Out-Null
+  Call GET '/api/v1/holidays' 200|Out-Null
+  $day=[DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(7)).AddDays(2).ToString("yyyy-MM-dd")
+  $start=[DateTimeOffset]::Parse($day+'T19:00:00+07:00')
+  $i=@{movieId=$film.id;auditoriumId=$room.id;startsAt=$start.ToString('o');basePrice=80000;format=$updated.format}
+  Call POST '/api/v1/showtimes' 401 $i|Out-Null
+  Call POST '/api/v1/showtimes' 403 $i $worker.accessToken|Out-Null
+  Call POST '/api/v1/showtimes' 403 $i $worker.accessToken $showtime|Out-Null
+  $bad=$i.Clone();$bad.movieId=[Guid]::NewGuid().ToString();Call POST '/api/v1/showtimes' 400 $bad $admin.accessToken|Out-Null
+  $bad=$i.Clone();$bad.auditoriumId=[Guid]::NewGuid().ToString();Call POST '/api/v1/showtimes' 400 $bad $admin.accessToken|Out-Null
+  $bad=$i.Clone();$bad.format='invalid';Call POST '/api/v1/showtimes' 400 $bad $admin.accessToken|Out-Null
+  $bad=$i.Clone();$bad.startsAt=[DateTimeOffset]::UtcNow.AddHours(-1).ToString('o');Call POST '/api/v1/showtimes' 400 $bad $admin.accessToken|Out-Null
+  $show=Call POST '/api/v1/showtimes' 200 $i $admin.accessToken
+  if(([DateTimeOffset]$show.endsAt)-([DateTimeOffset]$show.startsAt) -ne [TimeSpan]::FromMinutes(120)){throw 'Thời lượng sai.'}
+  Call GET "/api/v1/showtimes/$($show.id)" 200|Out-Null
+  $overlap=$i.Clone();$overlap.startsAt=$start.AddMinutes(60).ToString('o');Call POST '/api/v1/showtimes' 409 $overlap $admin.accessToken|Out-Null
+  $adjacent=$i.Clone();$adjacent.startsAt=$start.AddMinutes(120).ToString('o');$next=Call POST '/api/v1/showtimes' 200 $adjacent $admin.accessToken
+  $rule=@{name="VIP $tag";seatType='VIP';dayType='ANY';multiplier=1.2;surcharge=10000;priority=10;active=$true;timeFrom='18:00';timeTo='22:00';format=$updated.format}
+  Call POST '/api/v1/price-rules' 403 $rule $worker.accessToken|Out-Null
+  $bad=$rule.Clone();$bad.timeTo='18:00';Call POST '/api/v1/price-rules' 400 $bad $admin.accessToken|Out-Null
+  $vip=Call POST '/api/v1/price-rules' 200 $rule $admin.accessToken
+  $pairRule=$rule.Clone();$pairRule.name='Ghế đôi';$pairRule.seatType='COUPLE';$pairRule.multiplier=1;$pairRule.surcharge=15000
+  Call POST '/api/v1/price-rules' 200 $pairRule $admin.accessToken|Out-Null
+  $q=Call GET "/api/v1/showtimes/$($show.id)/price" 200
+  if($q.Count -ne 8-or($q|Where-Object {$_.seatType -eq 'VIP' -and $_.price -ne 106000})-or($q|Where-Object {$_.seatType -eq 'COUPLE' -and $_.price -ne 95000})-or($q|Where-Object {$_.seatType -eq 'STANDARD' -and $_.price -ne 80000})){throw 'Giá ghế sai.'}
+  Call POST '/api/v1/holidays' 403 @{day=$day;name='Ngày thử'} $worker.accessToken|Out-Null
+  Call POST '/api/v1/holidays' 200 @{day=$day;name='Ngày thử'} $admin.accessToken|Out-Null
+  $rule.dayType='HOLIDAY';$rule.priority=20;$rule.multiplier=1.5;$rule.surcharge=0
+  $vip2=Call PUT "/api/v1/price-rules/$($vip.id)" 200 $rule $admin.accessToken
+  $q=Call GET "/api/v1/showtimes/$($show.id)/price" 200
+  if($q|Where-Object {$_.seatType -eq 'VIP' -and $_.price -ne 120000}){throw 'Giá ngày lễ sai.'}
+  Call POST "/api/v1/showtimes/$($show.id)/cancel" 403 $null $worker.accessToken|Out-Null
+  Call POST "/api/v1/showtimes/$($show.id)/cancel" 200 $null $admin.accessToken|Out-Null
+  Call GET "/api/v1/showtimes/$($show.id)/price" 409|Out-Null
+  Call POST '/api/v1/showtimes' 200 $i $admin.accessToken|Out-Null
+  Call GET '/showtime.js' 200|Out-Null
  }
  Write-Host "PASSED $passed HTTP checks. Storage: $(if($RealDatabase){'isolated PostgreSQL'}else{'test memory only'})."
 }finally{

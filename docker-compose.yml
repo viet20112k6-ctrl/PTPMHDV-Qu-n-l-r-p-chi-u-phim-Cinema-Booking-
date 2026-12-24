@@ -85,6 +85,8 @@ services:
     environment:
       <<: *service-env
       Service__Name: showtime
+      Services__Movie: http://movie:8080/
+      Services__Cinema: http://cinema:8080/
       ConnectionStrings__ServiceDb: Host=postgres;Database=csdl_suat_chieu;Username=cinema;Password=${POSTGRES_PASSWORD}
     ports: ["127.0.0.1:5104:8080"]
   booking:

@@ -12,6 +12,7 @@ builder.Services.AddOpenApi();
 if(service=="auth")AuthEndpoints.Configure(builder,requireDb);
 if(service=="movie")MovieEndpoints.Configure(builder,requireDb);
 if(service=="cinema")CinemaEndpoints.Configure(builder,requireDb);
+if(service=="showtime")ShowtimeEndpoints.Configure(builder,requireDb);
 var app=builder.Build();
 app.UseExceptionHandler(h=>h.Run(async ctx=>{var error=ctx.Features.Get<IExceptionHandlerFeature>()?.Error;var e=error as BusinessException; if(error is Npgsql.NpgsqlException)e=new BusinessException(503,"DATABASE_UNAVAILABLE","Cơ sở dữ liệu chưa sẵn sàng.");ctx.Response.StatusCode=e?.Status??500;await ctx.Response.WriteAsJsonAsync(new {status=ctx.Response.StatusCode,code=e?.Code??"SERVER_ERROR",title=e?.Message??"Internal service error",traceId=ctx.TraceIdentifier});}));
 app.MapGet("/health",async(ServiceHealthCheck check,CancellationToken ct)=>{var health=await check.GetAsync(service,requireDb,ct);return Results.Json(health,statusCode:health.Status=="DOWN"?503:200);});
@@ -19,6 +20,7 @@ app.MapOpenApi();
 if(service=="auth")await AuthEndpoints.Map(app);
 if(service=="movie")MovieEndpoints.Map(app);
 if(service=="cinema")CinemaEndpoints.Map(app);
+if(service=="showtime")ShowtimeEndpoints.Map(app);
 // Each independent process will register only its service's endpoints during Sprint 2–4.
 app.MapGet("/service",()=>new {service,framework=".NET 10",database=ServiceNames.DatabaseName(service),stage="Sprint 1.2.1"});
 app.Run();
