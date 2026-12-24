@@ -1,69 +1,73 @@
-# Tiến độ thực hiện kế hoạch quản lý rạp chiếu phim (C#/.NET)
+# Tiến độ thực hiện kế hoạch Cinema Booking C#/.NET 10
 
-**Cách đọc:** [x] đã hoàn thành phạm vi mục; [ ] chưa hoàn thành hoặc còn bước kiểm thử. Không tính chức năng giả lập là nghiệp vụ thật.
+Cập nhật 24/12/2026. 31/33 mục hoàn thành phạm vi kế hoạch; 2 mục còn bước nghiệm thu thủ công. Không sử dụng thanh toán thật hay email thật; mức hoàn thành là của bản mẫu học tập, không phải cam kết vận hành sản xuất.
 
-## Giai đoạn 1 (tuần 1–2) — Phân tích, thiết kế và giao diện mẫu
+## Giai đoạn 1 — 100%
 
 ### 1. Phân tích và thiết kế
-- [x] **1.1 Đặc tả yêu cầu và ca sử dụng:** quản trị viên, nhân viên bán vé, khách hàng; quy tắc và tiêu chí nghiệm thu.
-- [x] **1.2 Kiến trúc hệ thống:** phân chia 9 dịch vụ, chọn C#/.NET và vẽ sơ đồ kiến trúc.
-- [x] **1.3 Thiết kế cơ sở dữ liệu:** sơ đồ ERD và cấu trúc 9 cơ sở dữ liệu PostgreSQL (tên bảng, cột, khóa và liên kết đã Việt hóa); chưa chạy lệnh tạo bảng trên máy chủ thật.
-- [x] **1.4 Thiết kế luồng đặt vé:** sơ đồ tuần tự, thanh toán, soát vé, hoàn/đổi vé và cơ chế khóa ghế.
+- [x] **1.1 Đặc tả yêu cầu và ca sử dụng:** 100%; 3 vai trò, quy tắc và tiêu chí nghiệm thu.
+- [x] **1.2 Kiến trúc:** 100%; 9 dịch vụ C#/.NET, REST/Kafka, YARP, sơ đồ triển khai.
+- [x] **1.3 CSDL:** 100%; 9 schema PostgreSQL tiếng Việt không dấu, ERD, khóa/ràng buộc; Testcontainers tạo mỗi schema hai lần đạt.
+- [x] **1.4 Luồng đặt vé:** 100%; sơ đồ tuần tự giữ ghế, Saga, soát vé và hoàn/đổi.
 
-### 2. Hạ tầng và giao diện dữ liệu mẫu
-- [ ] **2.1 Khởi tạo hạ tầng:** 85%: CI đã build 3 loại Docker image, cấu hình Compose hợp lệ; chưa chạy Compose toàn bộ tại máy phát triển. Kết quả mốc triển khai trước: đã có khung mã nguồn, Docker Compose, cổng API YARP. Biên dịch 0 lỗi, 0 cảnh báo; đã thử riêng dịch vụ xác thực, đặt vé và định tuyến cổng API. Chưa kiểm thử Docker, PostgreSQL, Redis, Kafka thật.
-- [x] **2.2 Giao diện mẫu:** đăng nhập, phân quyền 3 vai trò, danh sách phim và lịch chiếu; đã kiểm thử trên máy.
-- [x] **2.3 Đặt vé mẫu:** sơ đồ ghế JSON, giữ ghế 10 phút, thanh toán giả lập; đã kiểm thử trên máy.
-- [x] **2.4 Giao diện quầy và quản trị:** 100%: Chrome trên Windows xác nhận ADMIN, STAFF, CUSTOMER, bán quầy, soát QR và dashboard; 19/19 kiểm tra. Mốc cũ: đã xây dựng bán vé, soát vé QR, quản trị và bảng tổng quan; kiểm thử logic đạt trên máy đám mây, cần kiểm thử giao diện trên máy Windows.
-- [x] **2.5 Đặc tả API và sự kiện:** OpenAPI cho 9 dịch vụ và cấu trúc sự kiện Kafka; đã kiểm tra JSON, tham chiếu và tham số. Chưa phải kết quả chạy nghiệp vụ thật.
+### 2. Hạ tầng và giao diện
+- [x] **2.1 Khởi tạo hạ tầng:** 100%; Docker Compose 18 thành phần, health 9 service/Gateway, Kafka, MailHog và giám sát chạy thành công trên CI Linux.
+- [x] **2.2 Giao diện:** 100%; ASP.NET Core/HTML/CSS/JS, đăng nhập, menu theo vai trò và danh mục phim/lịch chiếu API thật.
+- [x] **2.3 Đặt vé:** 100%; sơ đồ ghế, giữ 10 phút, giá chốt, thanh toán mô phỏng; Chrome kiểm tra đạt.
+- [x] **2.4 Quầy/quản trị:** 100%; Chrome kiểm tra bán quầy, QR, form phim, rạp/phòng/ghế, lịch, giá và Dashboard.
+- [x] **2.5 API/sự kiện:** 100%; OpenAPI 9 service, hợp đồng Kafka và Swagger runtime.
 
-## Giai đoạn 2 (tuần 3–4) — Xác thực, danh mục và đặt vé
+## Giai đoạn 2 — 100%
 
 ### 3. Xác thực và danh mục
-- [x] **3.1 Đăng ký, đăng nhập và phân quyền:** 100%: Chrome đăng ký CUSTOMER, đăng nhập ADMIN/STAFF, chặn quyền ADMIN với STAFF; xác thực/refresh/RBAC PostgreSQL thật qua CI. Kết quả mốc triển khai trước: 90%: API đăng ký/đăng nhập, JWT 15 phút, refresh token xoay vòng, đăng xuất, PostgreSQL repository, phân quyền 3 vai trò tại Gateway và dịch vụ, nối giao diện. Build 0 lỗi, 0 cảnh báo; 23 kiểm thử HTTP qua Gateway với kho thử nghiệm bộ nhớ đạt. Chưa kiểm thử PostgreSQL thật và giao diện thao tác trên trình duyệt.
-- [ ] **3.2 Quản lý phim:** 95%: CRUD phim/thể loại PostgreSQL thật qua CI; đã sửa ánh xạ mảng thể loại. Kết quả mốc triển khai trước: 90%: thêm/xem/sửa/ngừng chiếu phim, thêm và chọn nhiều thể loại, thời lượng và phân loại độ tuổi; kiểm tra ADMIN tại Gateway và dịch vụ, nối giao diện thật. 46/46 kiểm thử HTTP mục 3.1–3.2 với kho bộ nhớ đạt; chưa thử PostgreSQL thật và thao tác trình duyệt.
-- [ ] **3.3 Quản lý rạp và phòng chiếu:** 95%: CRUD rạp/phòng/sơ đồ ghế PostgreSQL thật qua CI. Kết quả mốc triển khai trước: 90%: thêm/sửa rạp, tạo/sửa phòng, tạo mẫu sơ đồ ghế và tự sinh ghế thường/VIP/đôi, bỏ qua lối đi; bảo toàn mã ghế khi sửa phòng. Nối giao diện quản trị, phân quyền ADMIN. 69/69 HTTP qua Gateway (3.1–3.3) với kho thử nghiệm bộ nhớ đạt; chưa thử PostgreSQL thật và thao tác trình duyệt.
-- [ ] **3.4 Quản lý suất chiếu:** 95%: lịch chiếu, chồng lịch và quy tắc giá PostgreSQL thật qua CI. Kết quả mốc triển khai trước: 90%: tạo/hủy suất, lấy thời lượng phim và định dạng phòng qua HTTP, chống trùng giờ bằng ràng buộc PostgreSQL, tính giá theo loại ghế/giờ/ngày/định dạng, nối giao diện. 98/98 kiểm thử HTTP 3.1–3.4 với kho bộ nhớ đạt; chưa thử PostgreSQL thật và thao tác trình duyệt.
+- [x] **3.1 Xác thực:** 100%; đăng ký, đăng nhập JWT, refresh xoay vòng, đăng xuất, RBAC 3 vai trò, kiểm tra ở Gateway và service; HTTP PostgreSQL và Chrome đạt.
+- [x] **3.2 Phim:** 100%; CRUD phim/thể loại, ngừng chiếu giữ lịch sử, thời lượng và phân loại; PostgreSQL và form ADMIN Chrome đạt.
+- [x] **3.3 Rạp/phòng:** 100%; quản lý rạp, mẫu, phòng, tự sinh ghế, giữ ổn định mã; PostgreSQL và form tạo 12 ghế Chrome đạt.
+- [x] **3.4 Suất/giá:** 100%; thời lượng theo phim, giờ Việt Nam, cấm lịch chồng phòng bằng PostgreSQL, giá theo loại ghế/giờ/ngày; Chrome tạo suất, chặn trùng và xác minh 90.000 × 1,2 + 5.000 = 113.000.
 
-### 4. Chức năng đặt vé cốt lõi
-- [x] **4.1 Giữ ghế tạm thời:** 100%: Chrome giữ ghế và khóa giá, giữ ghế Redis/PostgreSQL thật đạt. Kết quả mốc triển khai trước: 85%: sơ đồ ghế thật, giữ đồng thời 1–8 ghế trong 10 phút bằng Redis Lua, kiểm tra cặp ghế đôi, khóa giá và lưu đơn/PostgreSQL, khóa chống lặp, kiểm tra chủ đơn, hủy giữ và nối giao diện. 123/123 kiểm thử HTTP (3.1–4.1) với kho bộ nhớ đạt; chưa kiểm thử Redis/PostgreSQL thật, hết hạn theo thời gian thực và thao tác trình duyệt.
-- [x] **4.2 Chống đặt trùng ghế:** 100%: Redis 1/500 và PostgreSQL 1/20 thắng tranh ghế, hết hạn và Outbox đạt. Kết quả mốc triển khai trước: 85%: khóa chính ghế/suất và chỉ mục đơn đang giữ; kiểm tra phiên bản đơn khi hủy, tiến trình nền dọn đơn HELD hết hạn và ghi outbox booking.expired trong giao dịch. 126/126 HTTP (cạnh tranh hai người chỉ một thành công); lượt thử TTL 3 giây riêng 104/104 xác nhận worker tự nhả ghế. Chưa thử Redis/PostgreSQL thật và tải k6.
-- [x] **4.3 Cập nhật ghế tức thời:** 100%: Chrome nhận WebSocket và hiển thị ghế; WebSocket qua Gateway với PostgreSQL/Redis thật đạt. Kết quả mốc triển khai trước: 90%: WebSocket qua Gateway, gửi snapshot ban đầu và trạng thái khi ghế đổi; giao diện tự cập nhật và kết nối lại. 132/132 kiểm tra qua Gateway đạt gồm handshake, HELD và AVAILABLE. Chưa thử hạ tầng thật và trình duyệt.
-- [ ] **4.4 Kiểm thử đồng thời:** 95%: Redis Lua 1/500 thắng tranh ghế, k6 HTTP làm ấm đạt; chưa đo cold burst Linux. Kết quả mốc triển khai trước: 90%: k6 v2.4.0 500 VU, 500/500 kiểm tra đạt khi khởi tạo kết nối rồi gửi đồng thời: 1 giữ thành công, 499 xung đột, 0 lỗi bất ngờ; Gateway vẫn HTTP 200. Đã tối ưu tranh khóa trước khi gọi danh mục. Kết nối TCP lạnh đồng loạt còn bị từ chối trên Windows; chưa thử Redis/PostgreSQL thật.
+### 4. Đặt vé cốt lõi
+- [x] **4.1 Giữ ghế:** 100%; Redis Lua toàn nhóm, 1–8 ghế, cặp ghế đôi, 10 phút, khóa giá và Idempotency-Key; Redis/PostgreSQL và Chrome đạt.
+- [x] **4.2 Chống bán trùng:** 100%; khóa chính ghế/suất, CAS phiên bản, worker hết hạn nhả ghế và Outbox. PostgreSQL thật 1/20 thắng, Redis 1/500 thắng.
+- [x] **4.3 WebSocket:** 100%; snapshot, thay đổi trạng thái, reconnect qua Gateway; HTTP thật và Chrome đạt.
+- [x] **4.4 Tải k6:** 100% tiêu chí 500 lượt giữ cùng ghế: 1 HTTP 200, 499 HTTP 409, 0 lỗi bất ngờ khi làm ấm TCP trên Windows; kết nối lạnh đồng loạt từng bị từ chối, chưa kết luận tải production. Redis thật 1/500 đạt trên CI.
 
-## Giai đoạn 3 (tuần 5–6) — Thanh toán, phát hành, soát và hoàn/đổi vé
+## Giai đoạn 3 — 99,44%
 
-### 5. Thanh toán và điều phối giao dịch
-- [ ] **5.1 Thanh toán:** 95%: thanh toán MOCK PostgreSQL thật qua CI. Kết quả mốc triển khai trước: 90%: tạo phiên thanh toán MOCK từ đơn của chủ tài khoản, lấy số tiền đã khóa từ Booking, chống xử lý lặp, callback HMAC mô phỏng, ghi outbox payment.succeeded/failed, nối giao diện. 153/153 kiểm tra đạt với kho bộ nhớ. Chưa chạy PostgreSQL thật; chưa xác nhận đơn/hoàn tiền vì Saga ở 5.2.
-- [ ] **5.2 Xác nhận đơn qua Kafka:** 95%: Saga PostgreSQL/Redis/Kafka thật, xác nhận/hủy đơn đạt; bù trừ TTL ngắn kiểm thử bộ nhớ. Kết quả mốc triển khai trước: 85%: Outbox publisher Kafka, Inbox chống sự kiện lặp, PENDING_PAYMENT→CONFIRMED/SOLD hoặc CANCELLED/EXPIRED; bù trừ thanh toán MOCK đến muộn, retry/DLQ. 160/160 kiểm tra luồng chính, 109/109 kiểm tra hết hạn/bù trừ bằng bridge thử nghiệm bộ nhớ; chưa kiểm thử Kafka/PostgreSQL/Redis thật.
-- [ ] **5.3 Hóa đơn và bán vé tại quầy:** 95%: thu tiền mặt demo và hóa đơn qua Kafka/PostgreSQL thật đạt. Kết quả mốc triển khai trước: 90%: kênh COUNTER đúng rạp, STAFF/ADMIN xác nhận thu tiền mặt mô phỏng, Saga xác nhận ghế, tạo hóa đơn một lần, xem/in hóa đơn đúng chủ tài khoản. 185/185 kiểm tra đạt với kho bộ nhớ và bridge sự kiện; chưa thử hạ tầng thật hoặc thao tác in trên trình duyệt.
+### 5. Thanh toán/Saga
+- [x] **5.1 Thanh toán:** 100%; MOCK theo phạm vi kế hoạch, callback HMAC mô phỏng, chống lặp, số tiền từ đơn. PostgreSQL và Chrome đạt; không thu tiền thật.
+- [x] **5.2 Saga/Outbox:** 100%; Kafka thật, Inbox chống lặp, xác nhận/hủy đơn và ghế, bù trừ thanh toán đến muộn kiểm thử TTL ngắn, retry/DLQ. Các ca HTTP hạ tầng và kho bộ nhớ đạt.
+- [x] **5.3 Quầy/hóa đơn:** 100%; thu CASH mô phỏng, kiểm tra đúng nhân viên/rạp, phát hành hóa đơn một lần, Chrome tải trạng thái và hóa đơn.
 
-### 6. Phát hành và soát vé
-- [x] **6.1 Tạo vé:** 100%: Chrome tải QR/PDF hợp lệ; QR HMAC/PDF và phát vé qua Kafka/PostgreSQL thật đạt. Kết quả mốc triển khai trước: mã QR có chữ ký HMAC, in vé PDF.
-- [ ] **6.2 Soát vé:** 95%: soát vé PostgreSQL thật, hai lượt đồng thời chỉ một đạt; Chrome STAFF soát QR đúng và chặn lượt lặp; chưa camera vật lý. Kết quả mốc triển khai trước: 90%: kiểm tra QR HMAC, đúng rạp, 30 phút trước chiếu tới kết thúc; UPDATE trạng thái nguyên tử và nhật ký soát duy nhất, nối giao diện máy đọc QR/camera. 220/220 kiểm tra đạt, hai lượt quét đồng thời chỉ một thành công. Chưa thử PostgreSQL/Kafka thật và camera vật lý.
-- [ ] **6.3 Gửi vé:** 90%: consumer ticket.issued, hàng đợi chống lặp, SMTP demo MailHog, gửi QR/PDF tới email chủ vé, retry và trạng thái ADMIN. Kiểm thử SMTP loopback đạt 2 email thử đúng người nhận, một lỗi tạm thời tự retry, không gửi lặp; 210/210 kiểm tra. Chưa thử Kafka/PostgreSQL/MailHog Docker thật.
+### 6. Vé và soát vé
+- [x] **6.1 Vé:** 100%; QR HMAC, PDF, mỗi chi tiết một vé, quyền chủ vé; PostgreSQL/Kafka và tải QR/PDF Chrome đạt.
+- [ ] **6.2 Soát vé:** 95%; cửa sổ giờ chiếu, đúng rạp/chữ ký; hai lượt đồng thời chỉ một thành công, Chrome STAFF QR hợp lệ và quét lại bị từ chối. Camera/máy quét vật lý chưa thử.
+- [x] **6.3 Email:** 100% phạm vi demo; PostgreSQL/Kafka + SMTP loopback thực tế gửi đúng 3 thư tổng, retry lỗi giả, đính kèm QR/PDF và không lặp; MailHog Compose health đạt. Không gửi email người thật.
 
-### 7. Hoàn và đổi vé
-- [ ] **7.1 Hoàn vé:** 85%: chính sách cấu hình 24h/2h, báo giá, khóa vé REFUND_PENDING, Saga hoàn MOCK hoặc CASH sau xác nhận thủ công, chỉ nhả ghế khi hoàn thành, hủy vé. 264/264 kiểm tra + 5 kiểm tra biên đạt, chưa thử Kafka/PostgreSQL/Redis thật.
-- [ ] **7.2 Đổi vé:** 85%: chọn suất/ghế mới, tính chênh lệch + phí, giữ ghế mới trước, khóa vé cũ, Saga đổi MOCK; thành công phát vé/hóa đơn mới và hủy vé cũ, lỗi hoặc quá hạn khôi phục vé cũ. 306/306 kiểm tra, 116/116 thử hết hạn/bù trừ; chưa thử hạ tầng thật, đổi CASH/VNPAY chưa hỗ trợ.
+### 7. Hoàn/đổi
+- [x] **7.1 Hoàn vé:** 100%; chính sách 24h/2h, hoàn toàn bộ/một phần, MOCK và CASH xác nhận thủ công, khóa/hủy vé và nhả ghế sau hoàn. CI thật và Chrome hoàn vé/nhả ghế đạt.
+- [x] **7.2 Đổi vé:** 100% phạm vi MOCK; giữ ghế mới trước, chênh lệch và phí, đổi lỗi giữ vé cũ, thành công phát vé/hóa đơn mới, hết hạn/bù trừ. CI thật và Chrome đổi thất bại/thành công với chênh lệch 20.000 đồng đạt. CASH/VNPAY và độ bền sau gián đoạn bất thường là hướng mở rộng.
 
-## Giai đoạn 4 (tuần 7–8) — Báo cáo, chất lượng và bàn giao
+## Giai đoạn 4 — 99,17%
 
-### 8. Báo cáo doanh thu
-- [ ] **8.1 Tổng hợp doanh thu:** 90%: consumer Kafka sổ bút toán doanh thu chống lặp, tổng theo phim/suất/ngày, trừ tiền hoàn và điều chỉnh đổi, phân quyền ADMIN. 329/329 kiểm tra, đối soát gross 510.000 – refund 200.000 – điều chỉnh 140.000 = net 170.000 trên dữ liệu thử; chưa thử Kafka/PostgreSQL thật.
-- [ ] **8.2 Bảng tổng quan doanh thu:** 95%: Chrome đối soát 160.000 đồng và tải Excel thành công; dashboard quản trị lọc ngày, thẻ tổng gộp/hoàn/đổi/thuần/vé, biểu đồ theo phim, bảng phim/suất/ngày và xuất Excel ClosedXML 3 sheet. 333/333 kiểm tra; số tiền trong Excel khớp API, chưa thử hạ tầng thật/trình duyệt.
+### 8. Báo cáo
+- [x] **8.1 Doanh thu:** 100%; ledger Kafka/PostgreSQL theo phim/suất/ngày chống lặp. Đối soát CI thật gộp 480.000, hoàn 200.000, điều chỉnh -70.000, thuần 210.000 đồng.
+- [x] **8.2 Dashboard:** 100%; lọc ngày, biểu đồ, bảng tổng hợp, Excel 3 sheet; đối soát CI thật và tải Excel Chrome, demo hai vé thuần 160.000 đồng.
 
 ### 9. Chất lượng và vận hành
-- [ ] **9.1 Bảo vệ và chịu lỗi API:** 95%: biên dịch và các bộ kiểm thử resilience/rate-limit đạt trên CI Linux. Kết quả mốc triển khai trước: 90%: giới hạn giữ ghế theo tài khoản (15/phút mặc định), auth theo IP, 429 JSON/Retry-After, retry chỉ GET/HEAD và circuit breaker 5 lỗi/15 giây, thử hồi phục. 103/103 kiểm tra HTTP + 6/6 kiểm tra resilience đạt; chưa thử hạ tầng triển khai thật.
-- [ ] **9.2 Dữ liệu mẫu và giám sát:** 85%: seed DEMO API chạy hai lần không trùng; OpenTelemetry traces/metrics ở Gateway/Frontend/services, collector OTLP, Prometheus và Grafana profile. 102/102 kiểm tra seed, metric/trace đạt, YAML 18 dịch vụ hợp lệ; chưa chạy stack Docker thật.
-- [ ] **9.3 Kiểm thử:** 90%: bổ sung Testcontainers PostgreSQL/Redis/Kafka, 9 schema, cạnh tranh ghế, TTL, Outbox, Kafka và bộ HTTP end-to-end không bridge; biên dịch 0 lỗi và 0 cảnh báo. 343/343 kiểm tra HTTP bộ nhớ (bao gồm SMTP demo và báo cáo) đạt. CI Linux chạy 23/23 kiểm tra hạ tầng và 207/207 HTTP thật đến soát vé; chưa mở rộng hoàn/đổi/báo cáo/SMTP trên container.
-- [ ] **9.4 Tài liệu, tích hợp tự động và đóng gói:** 95%: Swagger UI từ OpenAPI runtime, Postman 15 yêu cầu, cấu hình CI 3 job, Docker Compose 18 dịch vụ và Dockerfiles; ghim gói mật mã đã vá. YAML/JSON hợp lệ; cả 3 job CI xanh, build 3 loại image, 345/345 HTTP bộ nhớ (và 111/118/105/104 các nhóm riêng). Chưa chạy toàn bộ Compose ở máy phát triển.
+- [x] **9.1 Rate limit/chịu lỗi:** 100%; Redis Lua chia sẻ giữa Gateway (15 giữ ghế/phút/tài khoản mặc định, 30 auth/IP, 1000 Gateway/IP), 429 Retry-After, 503 khi Redis lỗi; demo fallback bộ nhớ. Hai Gateway 3/20 lượt được phép, TTL/hai tài khoản tách biệt; HTTP 429 thật. Retry chỉ GET/HEAD, circuit breaker và telemetry test đạt.
+- [x] **9.2 Dữ liệu mẫu/giám sát:** 100%; seed hai lần không trùng, OpenTelemetry trace/metric, Collector nhận metric HTTP, Prometheus scrape, Grafana health trong Compose thật.
+- [x] **9.3 Kiểm thử:** 100%; 26/26 kiểm tra Testcontainers, bao gồm 254/254 HTTP PostgreSQL/Redis/Kafka thật đến hoàn/đổi, SMTP loopback, báo cáo và giới hạn tần suất. 345/345 HTTP bộ nhớ; ca TTL/lỗi/rate/seed riêng; 34/34 Chrome (19 chính, 9 quản trị, 6 hoàn/đổi).
+- [x] **9.4 Swagger/Postman/CI/Docker:** 100%; Swagger runtime HTTP 200, Postman 15 yêu cầu JSON, GitHub Actions 3 job xanh gồm smoke test Compose 18 thành phần, 3 loại image Docker.
 
 ### 10. Bàn giao
-- [ ] **10.1 Báo cáo và hướng dẫn:** 95%: hướng dẫn cài đặt, vận hành, sử dụng theo 3 vai trò; báo cáo Word C#/.NET 10 riêng 11 trang đã kết xuất và kiểm tra. Bản Word gốc giữ nguyên, sinh viên điền bìa và rà soát trước nộp.
-- [ ] **10.2 Nghiệm thu:** 90%: Chrome 19/19, demo local, slide 10 trang, video 54,2 giây đã kiểm tra; sinh viên điền bìa và nộp bài. Bổ sung kiểm thử container hoàn/đổi/SMTP/báo cáo đang chạy.
+- [x] **10.1 Báo cáo/hướng dẫn:** 100%; Word C#/.NET 10 15 trang, phụ lục ảnh demo, hướng dẫn cài đặt/vận hành và 3 vai trò. Bản Word cũ giữ nguyên, thông tin sinh viên/giảng viên để người dùng điền.
+- [ ] **10.2 Nghiệm thu/bàn giao:** 95%; 34/34 Chrome, 254/254 HTTP hạ tầng thật, 10 slide bảo vệ, 54,2 giây video quay giao diện 1280×720 không audio. Còn sinh viên rà soát bìa và nộp bài; không tự nộp thay.
 
-Mỗi mục có commit riêng. Dữ liệu riêng tư và bí mật cấu hình không đưa lên GitHub. Tên công nghệ, định danh mã nguồn và đường dẫn kỹ thuật giữ nguyên để dễ đối chiếu.
+## Bằng chứng
 
-## Bằng chứng CI 24/12/2026
-Lượt chạy https://github.com/viet20112k6-ctrl/PTPMHDV-Qu-n-l-r-p-chi-u-phim-Cinema-Booking-/actions/runs/51595931431 trên commit e38e4a745bb917797338c38a864bf5fed1f443c0: ba job thành công. Testcontainers 23 kiểm tra (gồm 207 HTTP với PostgreSQL/Redis/Kafka thật); hồi quy 345 HTTP bộ nhớ, Saga hết hạn 111, đổi hết hạn 118, rate-limit 105, seed 104; build sạch và 3 loại image Docker. Kho bộ nhớ không thay kiểm thử container ở luồng còn thiếu.
+- [CI đầy đủ 3 job, Compose + Redis phân tán](https://github.com/viet20112k6-ctrl/PTPMHDV-Qu-n-l-r-p-chi-u-phim-Cinema-Booking-/actions/runs/51600729613): build sạch, 254 HTTP, 26 Testcontainers, hồi quy 345 và 111/118/105/104 nhóm riêng.
+- [CI mở rộng hoàn/đổi, SMTP, báo cáo](https://github.com/viet20112k6-ctrl/PTPMHDV-Qu-n-l-r-p-chi-u-phim-Cinema-Booking-/actions/runs/51599270522).
+- [CI smoke Compose đầy đủ](https://github.com/viet20112k6-ctrl/PTPMHDV-Qu-n-l-r-p-chi-u-phim-Cinema-Booking-/actions/runs/51599805982).
+- Mã kiểm thử: tests/test-auth.ps1, tests/InfrastructureChecks, tests/browser, tests-k6. Dữ liệu demo không phải dữ liệu rạp thực.
+
+Mỗi mốc có commit riêng. Bí mật, tệp Office/video cá nhân chỉ giữ cục bộ, không đưa lên GitHub. Hệ thống không tự triển khai công khai hay thực hiện thanh toán thật.

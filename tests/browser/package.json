@@ -1,1 +1,1 @@
-{"private":true,"name":"cinema-browser-checks","version":"1.0.0","scripts":{"test":"node browser-demo.cjs"},"devDependencies":{"playwright":"1.66.1"}}
+{"private":true,"name":"cinema-browser-checks","version":"1.0.0","scripts":{"test":"node browser-demo.cjs","admin":"node admin-demo.cjs","after-sale":"node after-sale-demo.cjs"},"devDependencies":{"playwright":"1.66.1"}}
