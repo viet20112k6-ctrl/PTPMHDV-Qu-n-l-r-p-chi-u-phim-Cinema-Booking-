@@ -12,9 +12,9 @@ public interface IBookingRepository {
  Task<Reservation> StartPayment(Guid user,Guid id,Guid payment);Task<Reservation?> HandlePayment(EventEnvelope e);
 }
 public sealed class BookingRepository(PostgresDatabase db):IBookingRepository {
- const string Fields="ma AS Id,ma_nguoi_dung AS UserId,ma_suat_chieu AS ShowtimeId,trang_thai AS Status,tong_tien AS Total,het_han_luc AS ExpiresAt,phien_ban AS Version,ma_thanh_toan AS PaymentId";
- record Row(Guid Id,Guid UserId,Guid ShowtimeId,string Status,decimal Total,DateTime ExpiresAt,int Version,Guid? PaymentId){
-  public Reservation ToReservation(BookingItem[] items)=>new(Id,UserId,ShowtimeId,Status,Total,new DateTimeOffset(DateTime.SpecifyKind(ExpiresAt,DateTimeKind.Utc)),Version,items,PaymentId);
+ const string Fields="ma AS Id,ma_nguoi_dung AS UserId,ma_suat_chieu AS ShowtimeId,trang_thai AS Status,tong_tien AS Total,het_han_luc AS ExpiresAt,phien_ban AS Version,ma_thanh_toan AS PaymentId,kenh AS Channel";
+ record Row(Guid Id,Guid UserId,Guid ShowtimeId,string Status,decimal Total,DateTime ExpiresAt,int Version,Guid? PaymentId,string Channel){
+  public Reservation ToReservation(BookingItem[] items)=>new(Id,UserId,ShowtimeId,Status,Total,new DateTimeOffset(DateTime.SpecifyKind(ExpiresAt,DateTimeKind.Utc)),Version,items,PaymentId,Channel);
  }
  record IdempotencyRow(string Hash,Guid Result);
  async Task<NpgsqlConnection> Open()=>db.Configured?await db.OpenAsync():throw new BusinessException(503,"DATABASE_NOT_CONFIGURED","Chưa cấu hình cơ sở dữ liệu đặt vé.");

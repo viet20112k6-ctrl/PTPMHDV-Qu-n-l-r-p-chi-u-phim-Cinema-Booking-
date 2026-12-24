@@ -1,5 +1,6 @@
-param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest)
+param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice)
 $ErrorActionPreference='Stop'
+if($IncludeInvoice){$IncludeSaga=$true}
 if($SagaExpiryTest){if($RealDatabase){throw "Kiểm thử Saga hết hạn chỉ dùng kho thử bộ nhớ."};$IncludeSaga=$true;$ShortHoldTest=$true}
 if($IncludeSaga){$IncludePayment=$true}
 if($IncludePayment){$IncludeBooking=$true;if($ShortHoldTest -and !$SagaExpiryTest){throw "Không dùng TTL ngắn kiểm thử thanh toán."}}
@@ -377,6 +378,42 @@ try{
   $map=Call GET "/api/v1/showtimes/$($bookable.id)/seat-map" 200;if(($map|Where-Object seatId -eq $seat).status -ne 'AVAILABLE'){throw 'Ghế hết hạn chưa trống.'}
  }
 
+ if($IncludeInvoice){
+  if(!$RealDatabase){
+   $confirmed=@(Events $booking 'booking.confirmed' $held2.id);if($confirmed.Count -ne 1){throw 'Thiếu event xác nhận đơn.'}
+   Deliver $payment $confirmed[0];Deliver $payment $confirmed[0]
+   if(@(Events $payment 'invoice.issued' $held2.id).Count -ne 1){throw 'Hóa đơn online bị tạo lặp.'}
+  }
+  $inv=Call GET "/api/v1/invoices/by-reservation/$($held2.id)" 200 $null $s.accessToken
+  if($inv.paymentId -ne $paid.id -or $inv.total -ne $paid.amount){throw 'Hóa đơn online sai số tiền.'}
+  Call GET "/api/v1/invoices/$($inv.id)" 200 $null $s.accessToken|Out-Null
+  Call GET "/api/v1/invoices/$($inv.id)" 404 $null $admin.accessToken|Out-Null
+  $workerInput=@{email="counter-$tag@example.test";fullName='Nhân viên quầy';password=[Guid]::NewGuid().ToString('N');cinemaId=$c.id}
+  Call POST '/api/v1/users/staff' 200 $workerInput $admin.accessToken|Out-Null
+  $counter=Call POST '/api/v1/auth/login' 200 $workerInput
+  $h=@{showtimeId=$bookable.id;seatIds=@($standard[0].seatId);channel='COUNTER'}
+  $counterHold=Call POST '/api/v1/bookings/hold' 200 $h $counter.accessToken $gateway 'cash-hold'
+  if($counterHold.channel -ne 'COUNTER'){throw 'Đơn tại quầy sai kênh.'}
+  $payInput=@{reservationId=$counterHold.id;method='CASH'}
+  Call POST '/api/v1/payments' 403 $payInput $s.accessToken $gateway 'cash-customer'|Out-Null
+  Call POST '/api/v1/payments' 404 $payInput $admin.accessToken $gateway 'cash-not-owned'|Out-Null
+  $cash=Call POST '/api/v1/payments' 200 $payInput $counter.accessToken $gateway 'cash-create'
+  Call POST "/api/v1/payments/$($cash.id)/cash-complete" 403 $null $s.accessToken|Out-Null
+  Call POST "/api/v1/payments/$($cash.id)/cash-complete" 404 $null $admin.accessToken|Out-Null
+  Call POST "/api/v1/payments/$($cash.id)/mock-complete" 400 @{success=$true} $counter.accessToken|Out-Null
+  $cash=Call POST "/api/v1/payments/$($cash.id)/cash-complete" 200 $null $counter.accessToken
+  if($cash.status -ne 'SUCCESS' -or $cash.method -ne 'CASH'){throw 'Thu tiền mặt mô phỏng sai.'}
+  Call POST "/api/v1/payments/$($cash.id)/cash-complete" 200 $null $counter.accessToken|Out-Null
+  if(!$RealDatabase){$event=@(Events $payment 'payment.succeeded' $counterHold.id);if($event.Count -ne 1){throw 'Thu tiền mặt bị lặp.'};Deliver $booking $event[0];$confirmed=@(Events $booking 'booking.confirmed' $counterHold.id);if($confirmed.Count -ne 1){throw 'Thiếu xác nhận đơn tiền mặt.'};Deliver $payment $confirmed[0];Deliver $payment $confirmed[0]}
+  Wait-Order $counterHold.id $counter.accessToken 'CONFIRMED'
+  $invoice=Call GET "/api/v1/invoices/by-reservation/$($counterHold.id)" 200 $null $counter.accessToken
+  if($invoice.total -ne $cash.amount -or $invoice.paymentId -ne $cash.id){throw 'Hóa đơn tiền mặt không khớp.'}
+  Call GET "/api/v1/invoices/$($invoice.id)" 404 $null $worker.accessToken|Out-Null
+  if(!$RealDatabase -and @(Events $payment 'invoice.issued' $counterHold.id).Count -ne 1){throw 'Hóa đơn tiền mặt bị lặp.'}
+  $online=Call POST '/api/v1/bookings/hold' 200 @{showtimeId=$bookable.id;seatIds=@($standard[1].seatId);channel='ONLINE'} $counter.accessToken $gateway 'staff-online-hold'
+  Call POST '/api/v1/payments' 400 @{reservationId=$online.id;method='CASH'} $counter.accessToken $gateway 'cash-online-forbidden'|Out-Null
+  Call DELETE "/api/v1/bookings/$($online.id)/hold" 204 $null $counter.accessToken|Out-Null
+ }
  Write-Host "PASSED $passed HTTP checks. Storage: $(if($RealDatabase){'isolated PostgreSQL'}else{'test memory only'})."
 }finally{
  foreach($p in $procs){if(!$p.HasExited){Stop-Process -Id $p.Id -ErrorAction SilentlyContinue}}

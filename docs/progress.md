@@ -36,7 +36,7 @@
 ### 5. Thanh toán và điều phối giao dịch
 - [ ] **5.1 Thanh toán:** 90%: tạo phiên thanh toán MOCK từ đơn của chủ tài khoản, lấy số tiền đã khóa từ Booking, chống xử lý lặp, callback HMAC mô phỏng, ghi outbox payment.succeeded/failed, nối giao diện. 153/153 kiểm tra đạt với kho bộ nhớ. Chưa chạy PostgreSQL thật; chưa xác nhận đơn/hoàn tiền vì Saga ở 5.2.
 - [ ] **5.2 Xác nhận đơn qua Kafka:** 85%: Outbox publisher Kafka, Inbox chống sự kiện lặp, PENDING_PAYMENT→CONFIRMED/SOLD hoặc CANCELLED/EXPIRED; bù trừ thanh toán MOCK đến muộn, retry/DLQ. 160/160 kiểm tra luồng chính, 109/109 kiểm tra hết hạn/bù trừ bằng bridge thử nghiệm bộ nhớ; chưa kiểm thử Kafka/PostgreSQL/Redis thật.
-- [ ] **5.3 Hóa đơn và bán vé tại quầy:** thu tiền mặt.
+- [ ] **5.3 Hóa đơn và bán vé tại quầy:** 90%: kênh COUNTER đúng rạp, STAFF/ADMIN xác nhận thu tiền mặt mô phỏng, Saga xác nhận ghế, tạo hóa đơn một lần, xem/in hóa đơn đúng chủ tài khoản. 185/185 kiểm tra đạt với kho bộ nhớ và bridge sự kiện; chưa thử hạ tầng thật hoặc thao tác in trên trình duyệt.
 
 ### 6. Phát hành và soát vé
 - [ ] **6.1 Tạo vé:** mã QR có chữ ký HMAC, in vé PDF.

@@ -20,11 +20,13 @@ public sealed class PaymentEndpoints(IPaymentRepository repo,IHttpClientFactory 
  static void CheckHold(Reservation r){if(r.Status!="PENDING_PAYMENT"||r.ExpiresAt<=DateTimeOffset.UtcNow)throw new BusinessException(409,"HOLD_EXPIRED","Đơn không còn giữ ghế hợp lệ.");}
  async Task<Payment> Create(PaymentInput input,HttpContext ctx){
   var user=User(ctx.User);var key=ctx.Request.Headers["Idempotency-Key"].ToString();
-  if(input.ReservationId==Guid.Empty||string.IsNullOrWhiteSpace(key)||key.Length>120||input.Method!="MOCK")throw new BusinessException(400,"INVALID_PAYMENT","Mục 5.1 chỉ hỗ trợ thanh toán MOCK, cần khóa chống lặp.");
+  if(input.ReservationId==Guid.Empty||string.IsNullOrWhiteSpace(key)||key.Length>120||input.Method is not ("MOCK" or "CASH"))throw new BusinessException(400,"INVALID_PAYMENT","Chỉ hỗ trợ MOCK/CASH, cần khóa chống lặp.");
+  if(input.Method=="CASH"&&!ctx.User.IsInRole("STAFF")&&!ctx.User.IsInRole("ADMIN"))throw new BusinessException(403,"FORBIDDEN","Chỉ nhân viên hoặc ADMIN được thu tiền mặt.");
   var prior=await repo.ByKey(user,key);
   if(prior is not null){if(prior.Payment.ReservationId!=input.ReservationId||prior.Payment.Method!=input.Method)throw new BusinessException(409,"IDEMPOTENCY_CONFLICT","Khóa chống lặp đã dùng cho đơn khác.");return prior.Payment;}
+  var before=await Booking(ctx,input.ReservationId);if(input.Method=="CASH"&&before.Channel!="COUNTER")throw new BusinessException(400,"INVALID_CHANNEL","Chỉ thu tiền mặt cho đơn tại quầy.");
   var paymentId=new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"{user:N}|{key}")).AsSpan(0,16));var r=await Booking(ctx,input.ReservationId,paymentId);CheckHold(r);
-  var a=new PaymentAccount(new(paymentId,r.Id,r.Total,"MOCK","PENDING"),user,key,r.ExpiresAt);
+  var a=new PaymentAccount(new(paymentId,r.Id,r.Total,input.Method!,"PENDING"),user,key,r.ExpiresAt);
   return (await repo.Create(a)).Payment;
  }
  async Task<PaymentAccount> Owned(Guid id,Guid user){var a=await repo.Find(id);return a is null||a.UserId!=user?throw Missing():a;}
@@ -44,12 +46,22 @@ public sealed class PaymentEndpoints(IPaymentRepository repo,IHttpClientFactory 
   var a=await repo.Find(input.PaymentId)??throw Missing();if(a.Payment.Method!="MOCK")throw new BusinessException(400,"INVALID_METHOD","Chỉ hỗ trợ callback mô phỏng.");
   return (await repo.Complete(input.PaymentId,"MOCK_SIGNED",input.CallbackId,input.Success)).Payment;
  }
+ async Task<Payment> Cash(Guid id,HttpContext ctx){
+  if(!ctx.User.IsInRole("STAFF")&&!ctx.User.IsInRole("ADMIN"))throw new BusinessException(403,"FORBIDDEN","Chỉ nhân viên hoặc ADMIN được thu tiền mặt.");
+  var a=await Owned(id,User(ctx.User));if(a.Payment.Method!="CASH")throw new BusinessException(400,"INVALID_METHOD","Không phải thanh toán tiền mặt.");
+  if(a.Payment.Status=="PENDING"){var r=await Booking(ctx,a.Payment.ReservationId);CheckHold(r);if(r.Channel!="COUNTER"||r.PaymentId!=id)throw new BusinessException(409,"INVALID_CHANNEL","Đơn tại quầy không hợp lệ.");}
+  return (await repo.Complete(id,"CASH_COUNTER","cash-"+id.ToString("N"),true)).Payment;
+ }
+ async Task<Invoice> ReadInvoice(Guid user,Guid id,bool byBooking)=>(byBooking?await repo.InvoiceByReservation(user,id):await repo.InvoiceById(user,id))??throw new BusinessException(404,"INVOICE_NOT_FOUND","Chưa có hóa đơn hoặc không thuộc tài khoản này.");
  public static void Map(WebApplication app){
   app.UseAuthentication();app.UseAuthorization();
   var g=app.MapGroup("/api/v1/payments");
   g.MapPost("",async(PaymentInput input,HttpContext ctx,PaymentEndpoints p)=>Results.Ok(await p.Create(input,ctx))).RequireAuthorization();
   g.MapGet("/{id:guid}",async(Guid id,HttpContext ctx,PaymentEndpoints p)=>Results.Ok((await p.Owned(id,User(ctx.User))).Payment)).RequireAuthorization();
   g.MapPost("/{id:guid}/mock-complete",async(Guid id,MockResult input,HttpContext ctx,PaymentEndpoints p)=>Results.Ok(await p.Mock(id,input,ctx))).RequireAuthorization();
+  g.MapPost("/{id:guid}/cash-complete",async(Guid id,HttpContext ctx,PaymentEndpoints p)=>Results.Ok(await p.Cash(id,ctx))).RequireAuthorization(p=>p.RequireRole("STAFF","ADMIN"));
+  app.MapGet("/api/v1/invoices/{id:guid}",async(Guid id,HttpContext ctx,PaymentEndpoints p)=>Results.Ok(await p.ReadInvoice(User(ctx.User),id,false))).RequireAuthorization();
+  app.MapGet("/api/v1/invoices/by-reservation/{id:guid}",async(Guid id,HttpContext ctx,PaymentEndpoints p)=>Results.Ok(await p.ReadInvoice(User(ctx.User),id,true))).RequireAuthorization();
   g.MapPost("/callback",async(PaymentCallback input,PaymentEndpoints p)=>Results.Ok(await p.Callback(input)));
  }
 }

@@ -12,6 +12,7 @@ public sealed class SagaDispatcher(IServiceProvider provider,IConfiguration conf
    var released=await provider.GetRequiredService<IBookingRepository>().HandlePayment(e);
    if(released is not null)await provider.GetRequiredService<ISeatLocks>().Release(released.ShowtimeId,released.Id,released.Items.Select(x=>x.SeatId).ToArray());
   }else if(service=="payment"&&e.Type=="booking.payment_rejected")await provider.GetRequiredService<IPaymentRepository>().HandleCompensation(e);
+  else if(service=="payment"&&e.Type=="booking.confirmed")await provider.GetRequiredService<IPaymentRepository>().HandleConfirmed(e);
  }
  public static bool VerifySecret(string? expected,string? received){
   if(string.IsNullOrWhiteSpace(expected)||Encoding.UTF8.GetByteCount(expected)<32||expected.StartsWith("replace-",StringComparison.OrdinalIgnoreCase)||received is null)return false;
