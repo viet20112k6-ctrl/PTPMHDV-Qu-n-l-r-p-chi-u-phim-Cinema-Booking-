@@ -50,7 +50,7 @@
 ## Giai đoạn 4 (tuần 7–8) — Báo cáo, chất lượng và bàn giao
 
 ### 8. Báo cáo doanh thu
-- [ ] **8.1 Tổng hợp doanh thu:** nhận sự kiện Kafka, tính theo phim và suất chiếu.
+- [ ] **8.1 Tổng hợp doanh thu:** 90%: consumer Kafka sổ bút toán doanh thu chống lặp, tổng theo phim/suất/ngày, trừ tiền hoàn và điều chỉnh đổi, phân quyền ADMIN. 329/329 kiểm tra, đối soát gross 510.000 – refund 200.000 – điều chỉnh 140.000 = net 170.000 trên dữ liệu thử; chưa thử Kafka/PostgreSQL thật.
 - [ ] **8.2 Bảng tổng quan doanh thu:** biểu đồ, xuất Excel.
 
 ### 9. Chất lượng và vận hành

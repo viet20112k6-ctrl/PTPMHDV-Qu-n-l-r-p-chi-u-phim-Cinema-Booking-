@@ -3,7 +3,7 @@
   "info": {
     "title": "Cinema Booking report-service",
     "version": "1.0.0",
-    "description": "Design contract Sprint 1, not proof of implementation."
+    "description": "8.1 báo cáo doanh thu từ booking.confirmed/refunded/exchanged, lọc khoảng [from,to), ngày VN. Net = gross - refunded + adjustment. Export ở 8.2."
   },
   "servers": [
     {
@@ -306,6 +306,9 @@
           },
           "ticketsSold": {
             "type": "integer"
+          },
+          "adjustment": {
+            "type": "number"
           }
         },
         "required": [
@@ -341,6 +344,12 @@
           },
           "seatsTotal": {
             "type": "integer"
+          },
+          "adjustment": {
+            "type": "number"
+          },
+          "net": {
+            "type": "number"
           }
         },
         "required": [
@@ -372,6 +381,9 @@
           },
           "ticketsSold": {
             "type": "integer"
+          },
+          "adjustment": {
+            "type": "number"
           }
         },
         "required": [

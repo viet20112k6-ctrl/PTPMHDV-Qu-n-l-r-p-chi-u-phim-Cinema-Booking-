@@ -1,5 +1,6 @@
-param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice,[switch]$IncludeTickets,[switch]$IncludeCheckin,[switch]$IncludeNotifications,[switch]$IncludeRefunds,[switch]$IncludeExchange,[switch]$ExchangeExpiryTest)
+param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice,[switch]$IncludeTickets,[switch]$IncludeCheckin,[switch]$IncludeNotifications,[switch]$IncludeRefunds,[switch]$IncludeExchange,[switch]$ExchangeExpiryTest,[switch]$IncludeReport)
 $ErrorActionPreference='Stop'
+if($IncludeReport){$IncludeExchange=$true;if($RealDatabase){throw "Kiểm thử báo cáo lượt này dùng bridge bộ nhớ."}}
 if($ExchangeExpiryTest){if($RealDatabase){throw "Thử hết hạn đổi vé chỉ dùng bộ nhớ."};$IncludeTickets=$true;$ShortHoldTest=$true}
 if($IncludeExchange){$IncludeRefunds=$true}
 if($IncludeRefunds){$IncludeCheckin=$true;if($RealDatabase){throw "Kiểm thử hoàn vé tại lượt này dùng bridge bộ nhớ."}}
@@ -17,8 +18,8 @@ if($IncludeShowtime){$IncludeCinema=$true;$IncludeMovies=$true}
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new()
 $root=Split-Path $PSScriptRoot -Parent
 function Get-Port {$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);$l.Start();try{return $l.LocalEndpoint.Port}finally{$l.Stop()}}
-$ap=Get-Port;$gp=Get-Port;$fp=Get-Port;$mp=Get-Port;$cp=Get-Port;$sp=Get-Port;$bp=Get-Port;$pp=Get-Port;$tp=Get-Port;$np=Get-Port;$smtpPort=Get-Port
-$auth="http://127.0.0.1:$ap";$gateway="http://127.0.0.1:$gp";$front="http://127.0.0.1:$fp";$movie="http://127.0.0.1:$mp";$cinema="http://127.0.0.1:$cp";$showtime="http://127.0.0.1:$sp";$booking="http://127.0.0.1:$bp";$payment="http://127.0.0.1:$pp";$ticket="http://127.0.0.1:$tp";$notification="http://127.0.0.1:$np"
+$ap=Get-Port;$gp=Get-Port;$fp=Get-Port;$mp=Get-Port;$cp=Get-Port;$sp=Get-Port;$bp=Get-Port;$pp=Get-Port;$tp=Get-Port;$np=Get-Port;$rp=Get-Port;$smtpPort=Get-Port
+$auth="http://127.0.0.1:$ap";$gateway="http://127.0.0.1:$gp";$front="http://127.0.0.1:$fp";$movie="http://127.0.0.1:$mp";$cinema="http://127.0.0.1:$cp";$showtime="http://127.0.0.1:$sp";$booking="http://127.0.0.1:$bp";$payment="http://127.0.0.1:$pp";$ticket="http://127.0.0.1:$tp";$notification="http://127.0.0.1:$np";$report="http://127.0.0.1:$rp"
 $env:ASPNETCORE_ENVIRONMENT='Development'
 $env:Logging__LogLevel__Yarp="Warning";$env:Logging__LogLevel__System__Net__Http__HttpClient="Warning"
 $env:Secrets__Jwt=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
@@ -43,7 +44,7 @@ $env:ReverseProxy__Clusters__cinema__Destinations__default__Address="$cinema/"
 $env:ReverseProxy__Clusters__showtime__Destinations__default__Address="$showtime/"
 $env:Services__Movie="$movie/";$env:Services__Cinema="$cinema/";$env:Services__Showtime="$showtime/"
 $env:ReverseProxy__Clusters__booking__Destinations__default__Address="$booking/"
-$env:ReverseProxy__Clusters__payment__Destinations__default__Address="$payment/";$env:ReverseProxy__Clusters__ticket__Destinations__default__Address="$ticket/";$env:ReverseProxy__Clusters__notification__Destinations__default__Address="$notification/";$env:Services__Auth="$auth/";$env:Services__Ticket="$ticket/";$env:Services__Payment="$payment/";$env:Secrets__TicketQr=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Services__Booking="$booking/";$env:Secrets__PaymentCallback=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Secrets__InternalService=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Secrets__SagaTestBridge=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Saga__UseTestBridge=if($IncludeSaga -and !$RealDatabase){"true"}else{"false"}
+$env:ReverseProxy__Clusters__payment__Destinations__default__Address="$payment/";$env:ReverseProxy__Clusters__ticket__Destinations__default__Address="$ticket/";$env:ReverseProxy__Clusters__notification__Destinations__default__Address="$notification/";$env:ReverseProxy__Clusters__report__Destinations__default__Address="$report/";$env:Services__Auth="$auth/";$env:Services__Ticket="$ticket/";$env:Services__Payment="$payment/";$env:Secrets__TicketQr=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Services__Booking="$booking/";$env:Secrets__PaymentCallback=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Secrets__InternalService=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Secrets__SagaTestBridge=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Saga__UseTestBridge=if($IncludeSaga -and !$RealDatabase){"true"}else{"false"}
 $procs=@();$passed=0
 function Start-App($folder,$dll,$url,$suffix=""){
  $dir=Join-Path $root "RapChieuPhim\$folder"
@@ -80,6 +81,7 @@ try{
   $env:Service__Name="notification";$env:Notification__UseMemoryForTests="true";$env:Smtp__Enabled="true";$env:Smtp__Host="127.0.0.1";$env:Smtp__Port="$smtpPort";$env:Smtp__From="cinema@cinema.example"
   $procs+=Start-App 'CinemaAPI' 'Clime.dll' $notification ".notification";Wait-Ready "$notification/health"
  }
+ if($IncludeReport){$env:Service__Name="report";$env:Report__UseMemoryForTests="true";$procs+=Start-App 'CinemaAPI' 'Clime.dll' $report ".report";Wait-Ready "$report/health"}
  $procs+=Start-App 'RapChieuPhim' 'RapChieuPhim.dll' $front
  $procs+=Start-App 'Gateway' 'Gateway.dll' $gateway
  Wait-Ready "$auth/health";Wait-Ready "$front/health";Wait-Ready "$gateway/gateway-health"
@@ -610,6 +612,30 @@ try{
   $after=Call GET "/api/v1/tickets/$($oldT.id)" 200 $null $s.accessToken;if($after.status -ne 'ISSUED'){throw 'Vé cũ chưa được khôi phục.'}
   $afterPay=Call GET "/api/v1/payments/$($state.newPaymentId)" 200 $null $s.accessToken;if($afterPay.status -ne 'REFUNDED'){throw 'Chênh lệch thanh toán đến muộn chưa bù trừ.'}
   $again=Call GET "/api/v1/bookings/$($new.id)" 200 $null $s.accessToken;if($again.status -ne 'EXPIRED'){throw 'Đơn hết hạn bị xác nhận nhầm.'}
+ }
+ if($IncludeReport){
+  Call GET '/api/v1/reports/revenue/by-movie' 401|Out-Null
+  Call GET '/api/v1/reports/revenue/by-movie' 403 $null $s.accessToken|Out-Null
+  Call GET '/api/v1/reports/revenue/by-showtime' 403 $null $counter.accessToken|Out-Null
+  Call GET '/api/v1/reports/revenue/by-movie?from=2026-12-25T00%3A00%3A00Z&to=2026-12-24T00%3A00%3A00Z' 400 $null $admin.accessToken|Out-Null
+  $raw=Invoke-WebRequest "$booking/__test/events" -Headers @{'X-Saga-Test-Key'=$env:Secrets__SagaTestBridge};$events=@($raw.Content|ConvertFrom-Json|Where-Object type -in 'booking.confirmed','booking.refunded','booking.exchanged'|Sort-Object occurredAt)
+  $orders=@{};$gross=[decimal]0;$refunded=[decimal]0;$adjustment=[decimal]0;$tickets=0
+  foreach($event in $events){
+   Deliver $report $event
+   switch($event.type){
+    'booking.confirmed' {$orders[$event.payload.reservationId]=$event.payload;$gross+=[decimal]$event.payload.total;$tickets+=@($event.payload.items).Count}
+    'booking.refunded' {$refunded+=[decimal]$event.payload.amount;$tickets-=@($orders[$event.payload.reservationId].items).Count}
+    'booking.exchanged' {$adjustment+=[decimal]$event.payload.fee-[decimal]$event.payload.oldTotal;$tickets-=@($orders[$event.payload.oldReservationId].items).Count}
+   }
+  }
+  Deliver $report $events[0];Deliver $report $events[-1]
+  foreach($route in 'by-movie','by-showtime','daily'){
+   $list=Call GET "/api/v1/reports/revenue/$route" 200 $null $admin.accessToken
+   if(($list|Measure-Object gross -Sum).Sum -ne $gross -or ($list|Measure-Object refunded -Sum).Sum -ne $refunded -or ($list|Measure-Object adjustment -Sum).Sum -ne $adjustment -or ($list|Measure-Object net -Sum).Sum -ne ($gross-$refunded+$adjustment) -or ($list|Measure-Object ticketsSold -Sum).Sum -ne $tickets){throw "Báo cáo $route không khớp sự kiện."}
+  }
+  $script:passed++;Write-Host "PASS revenue reconciliation gross=$gross refunded=$refunded adjustment=$adjustment net=$($gross-$refunded+$adjustment) tickets=$tickets"
+  $empty=Call GET '/api/v1/reports/revenue/daily?from=2000-01-01T00%3A00%3A00Z&to=2000-01-02T00%3A00%3A00Z' 200 $null $admin.accessToken
+  if($empty){throw 'Khoảng không có dữ liệu vẫn trả doanh thu.'}
  }
  Write-Host "PASSED $passed HTTP checks. Storage: $(if($RealDatabase){'isolated PostgreSQL'}else{'test memory only'})."
 }finally{

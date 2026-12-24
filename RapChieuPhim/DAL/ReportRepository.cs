@@ -1,0 +1,28 @@
+using Dapper;
+using Model;
+using Npgsql;
+namespace DAL;
+public interface IReportRepository{
+ Task<ReportOrder?> FindOrder(Guid id);Task Apply(EventEnvelope e,ReportOrder order,RevenueEntry entry);Task<IReadOnlyList<RevenueEntry>> Entries(DateTimeOffset from,DateTimeOffset to);
+}
+public sealed class ReportRepository(PostgresDatabase db):IReportRepository{
+ record OrderRow(Guid ReservationId,Guid ShowtimeId,Guid MovieId,string Title,DateTime StartsAt,decimal Total,int TicketCount,int SeatsTotal){public ReportOrder Order()=>new(ReservationId,ShowtimeId,MovieId,Title,new DateTimeOffset(DateTime.SpecifyKind(StartsAt,DateTimeKind.Utc)),Total,TicketCount,SeatsTotal);}
+ record EntryRow(Guid EventId,string BusinessKey,Guid ReservationId,Guid ShowtimeId,Guid MovieId,string Title,DateTime OccurredAt,string Day,DateTime StartsAt,decimal Gross,decimal Refunded,decimal Adjustment,int TicketsSold,int SeatsTotal){public RevenueEntry Entry()=>new(EventId,BusinessKey,ReservationId,ShowtimeId,MovieId,Title,new DateTimeOffset(DateTime.SpecifyKind(OccurredAt,DateTimeKind.Utc)),Day,new DateTimeOffset(DateTime.SpecifyKind(StartsAt,DateTimeKind.Utc)),Gross,Refunded,Adjustment,TicketsSold,SeatsTotal);}
+ async Task<NpgsqlConnection> Open()=>db.Configured?await db.OpenAsync():throw new BusinessException(503,"DATABASE_NOT_CONFIGURED","Chưa cấu hình cơ sở dữ liệu báo cáo.");
+ public async Task<ReportOrder?> FindOrder(Guid id){await using var c=await Open();return (await c.QuerySingleOrDefaultAsync<OrderRow>("SELECT ma_don_dat_ve AS ReservationId,ma_suat_chieu AS ShowtimeId,ma_phim AS MovieId,ten_phim AS Title,bat_dau_luc AS StartsAt,tong_tien AS Total,so_ve AS TicketCount,tong_so_ghe AS SeatsTotal FROM du_lieu_don_bao_cao WHERE ma_don_dat_ve=@id",new{id}))?.Order();}
+ public async Task Apply(EventEnvelope e,ReportOrder o,RevenueEntry r){await using var c=await Open();await using var tx=await c.BeginTransactionAsync();if(!await SagaOutbox.ClaimInbox(c,tx,e.EventId)){await tx.CommitAsync();return;}
+  await c.ExecuteAsync("INSERT INTO du_lieu_don_bao_cao(ma_don_dat_ve,ma_suat_chieu,ma_phim,ten_phim,bat_dau_luc,tong_tien,so_ve,tong_so_ghe) VALUES(@ReservationId,@ShowtimeId,@MovieId,@Title,@StartsAt,@Total,@TicketCount,@SeatsTotal) ON CONFLICT(ma_don_dat_ve) DO NOTHING",o,tx);
+  var inserted=await c.ExecuteAsync("INSERT INTO but_toan_doanh_thu(ma_su_kien,khoa_nghiep_vu,ma_don_dat_ve,ma_suat_chieu,ma_phim,ten_phim,xay_ra_luc,ngay,bat_dau_luc,doanh_thu_gop,tien_da_hoan,dieu_chinh_doi_ve,so_ve_da_ban,tong_so_ghe) VALUES(@EventId,@BusinessKey,@ReservationId,@ShowtimeId,@MovieId,@Title,@OccurredAt,CAST(@Day AS date),@StartsAt,@Gross,@Refunded,@Adjustment,@TicketsSold,@SeatsTotal) ON CONFLICT(khoa_nghiep_vu) DO NOTHING",r,tx);
+  if(inserted==1){
+   await c.ExecuteAsync("INSERT INTO doanh_thu_phim_theo_ngay(ma_phim,ngay,ten_phim,doanh_thu_gop,tien_da_hoan,dieu_chinh_doi_ve,so_ve_da_ban) VALUES(@MovieId,CAST(@Day AS date),@Title,@Gross,@Refunded,@Adjustment,@TicketsSold) ON CONFLICT(ma_phim,ngay) DO UPDATE SET doanh_thu_gop=doanh_thu_phim_theo_ngay.doanh_thu_gop+EXCLUDED.doanh_thu_gop,tien_da_hoan=doanh_thu_phim_theo_ngay.tien_da_hoan+EXCLUDED.tien_da_hoan,dieu_chinh_doi_ve=doanh_thu_phim_theo_ngay.dieu_chinh_doi_ve+EXCLUDED.dieu_chinh_doi_ve,so_ve_da_ban=doanh_thu_phim_theo_ngay.so_ve_da_ban+EXCLUDED.so_ve_da_ban",r,tx);
+   await c.ExecuteAsync("INSERT INTO thong_ke_suat_chieu(ma_suat_chieu,ma_phim,bat_dau_luc,doanh_thu_gop,tien_da_hoan,dieu_chinh_doi_ve,so_ve_da_ban,tong_so_ghe) VALUES(@ShowtimeId,@MovieId,@StartsAt,@Gross,@Refunded,@Adjustment,@TicketsSold,@SeatsTotal) ON CONFLICT(ma_suat_chieu) DO UPDATE SET doanh_thu_gop=thong_ke_suat_chieu.doanh_thu_gop+EXCLUDED.doanh_thu_gop,tien_da_hoan=thong_ke_suat_chieu.tien_da_hoan+EXCLUDED.tien_da_hoan,dieu_chinh_doi_ve=thong_ke_suat_chieu.dieu_chinh_doi_ve+EXCLUDED.dieu_chinh_doi_ve,so_ve_da_ban=thong_ke_suat_chieu.so_ve_da_ban+EXCLUDED.so_ve_da_ban",r,tx);
+  }await tx.CommitAsync();
+ }
+ public async Task<IReadOnlyList<RevenueEntry>> Entries(DateTimeOffset from,DateTimeOffset to){await using var c=await Open();return (await c.QueryAsync<EntryRow>("SELECT ma_su_kien AS EventId,khoa_nghiep_vu AS BusinessKey,ma_don_dat_ve AS ReservationId,ma_suat_chieu AS ShowtimeId,ma_phim AS MovieId,ten_phim AS Title,xay_ra_luc AS OccurredAt,to_char(ngay,'YYYY-MM-DD') AS Day,bat_dau_luc AS StartsAt,doanh_thu_gop AS Gross,tien_da_hoan AS Refunded,dieu_chinh_doi_ve AS Adjustment,so_ve_da_ban AS TicketsSold,tong_so_ghe AS SeatsTotal FROM but_toan_doanh_thu WHERE xay_ra_luc>=@from AND xay_ra_luc<@to ORDER BY xay_ra_luc",new{from=from.ToUniversalTime(),to=to.ToUniversalTime()})).Select(x=>x.Entry()).ToArray();}
+}
+public sealed class TestReportRepository:IReportRepository{
+ readonly object sync=new();readonly Dictionary<Guid,ReportOrder> orders=new();readonly Dictionary<string,RevenueEntry> rows=new();readonly HashSet<Guid> inbox=[];
+ public Task<ReportOrder?> FindOrder(Guid id){lock(sync)return Task.FromResult(orders.GetValueOrDefault(id));}
+ public Task Apply(EventEnvelope e,ReportOrder order,RevenueEntry entry){lock(sync){if(!inbox.Add(e.EventId))return Task.CompletedTask;orders.TryAdd(order.ReservationId,order);rows.TryAdd(entry.BusinessKey,entry);return Task.CompletedTask;}}
+ public Task<IReadOnlyList<RevenueEntry>> Entries(DateTimeOffset from,DateTimeOffset to){lock(sync)return Task.FromResult<IReadOnlyList<RevenueEntry>>(rows.Values.Where(x=>x.OccurredAt>=from&&x.OccurredAt<to).OrderBy(x=>x.OccurredAt).ToArray());}
+}

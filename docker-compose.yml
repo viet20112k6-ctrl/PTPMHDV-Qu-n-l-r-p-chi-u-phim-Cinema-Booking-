@@ -139,6 +139,9 @@ services:
     environment:
       <<: *service-env
       Service__Name: report
+      Services__Showtime: http://showtime:8080/
+      Services__Cinema: http://cinema:8080/
+      Services__Movie: http://movie:8080/
       ConnectionStrings__ServiceDb: Host=postgres;Database=csdl_bao_cao;Username=cinema;Password=${POSTGRES_PASSWORD}
     ports: ["127.0.0.1:5109:8080"]
   frontend:
