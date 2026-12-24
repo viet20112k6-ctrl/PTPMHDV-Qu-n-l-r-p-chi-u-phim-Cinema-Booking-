@@ -44,7 +44,7 @@
 - [ ] **6.3 Gửi vé:** 90%: consumer ticket.issued, hàng đợi chống lặp, SMTP demo MailHog, gửi QR/PDF tới email chủ vé, retry và trạng thái ADMIN. Kiểm thử SMTP loopback đạt 2 email thử đúng người nhận, một lỗi tạm thời tự retry, không gửi lặp; 210/210 kiểm tra. Chưa thử Kafka/PostgreSQL/MailHog Docker thật.
 
 ### 7. Hoàn và đổi vé
-- [ ] **7.1 Hoàn vé:** chính sách cấu hình được, hoàn tiền.
+- [ ] **7.1 Hoàn vé:** 85%: chính sách cấu hình 24h/2h, báo giá, khóa vé REFUND_PENDING, Saga hoàn MOCK hoặc CASH sau xác nhận thủ công, chỉ nhả ghế khi hoàn thành, hủy vé. 264/264 kiểm tra + 5 kiểm tra biên đạt, chưa thử Kafka/PostgreSQL/Redis thật.
 - [ ] **7.2 Đổi vé:** sang suất hoặc ghế khác, xử lý chênh lệch tiền.
 
 ## Giai đoạn 4 (tuần 7–8) — Báo cáo, chất lượng và bàn giao

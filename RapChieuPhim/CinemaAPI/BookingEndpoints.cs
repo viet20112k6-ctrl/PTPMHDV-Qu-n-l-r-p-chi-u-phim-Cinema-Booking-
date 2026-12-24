@@ -19,7 +19,7 @@ public sealed class BookingCatalog(IHttpClientFactory factory) {
 public sealed class BookingEndpoints(IBookingRepository repo,ISeatLocks locks,BookingCatalog catalog,BookingTiming timing,IConfiguration config){
  TimeSpan HoldTime=>timing.HoldTime;
  public static void Configure(WebApplicationBuilder b,bool requireDb){
-  AuthEndpoints.ConfigureJwt(b);b.Services.AddHttpClient("showtime",c=>{c.BaseAddress=new Uri(b.Configuration["Services:Showtime"]??"http://localhost:5104/");c.Timeout=TimeSpan.FromSeconds(5);});
+  AuthEndpoints.ConfigureJwt(b);RefundEndpoints.Configure(b);b.Services.AddHttpClient("showtime",c=>{c.BaseAddress=new Uri(b.Configuration["Services:Showtime"]??"http://localhost:5104/");c.Timeout=TimeSpan.FromSeconds(5);});
   b.Services.AddHttpClient("cinema",c=>{c.BaseAddress=new Uri(b.Configuration["Services:Cinema"]??"http://localhost:5103/");c.Timeout=TimeSpan.FromSeconds(5);});b.Services.AddSingleton<BookingCatalog>();b.Services.AddSingleton<BookingEndpoints>();
   var test=b.Environment.IsDevelopment()&&b.Configuration.GetValue<bool>("Booking:UseMemoryForTests")&&!requireDb;
   var seconds=test?Math.Clamp(b.Configuration.GetValue("Booking:TestHoldSeconds",600),2,600):600;
@@ -100,6 +100,7 @@ public sealed class BookingEndpoints(IBookingRepository repo,ISeatLocks locks,Bo
   app.UseWebSockets(new WebSocketOptions{KeepAliveInterval=TimeSpan.FromSeconds(20)});app.UseAuthentication();app.UseAuthorization();
   app.MapGet("/api/v1/showtimes/{id:guid}/seat-stream",async(Guid id,HttpContext ctx,BookingEndpoints b)=>await b.Stream(id,ctx));
   app.MapGet("/api/v1/showtimes/{id:guid}/seat-map",async(Guid id,BookingEndpoints b)=>Results.Ok(await b.MapSeats(id)));
+  RefundEndpoints.Map(app);
   var g=app.MapGroup("/api/v1/bookings").RequireAuthorization();
   g.MapPost("/hold",async(HoldInput i,HttpContext ctx,BookingEndpoints b)=>Results.Ok(await b.Hold(i,ctx.Request.Headers["Idempotency-Key"].ToString(),ctx.User)));
   g.MapGet("/me",async(ClaimsPrincipal p,BookingEndpoints b)=>Results.Ok(await b.List(User(p))));

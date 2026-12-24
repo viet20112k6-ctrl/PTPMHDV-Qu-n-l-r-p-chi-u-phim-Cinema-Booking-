@@ -11,7 +11,10 @@ public sealed class SagaDispatcher(IServiceProvider provider,IConfiguration conf
   if(service=="booking"&&SagaEvents.IsPaymentResult(e)){
    var released=await provider.GetRequiredService<IBookingRepository>().HandlePayment(e);
    if(released is not null)await provider.GetRequiredService<ISeatLocks>().Release(released.ShowtimeId,released.Id,released.Items.Select(x=>x.SeatId).ToArray());
-  }else if(service=="payment"&&e.Type=="booking.payment_rejected")await provider.GetRequiredService<IPaymentRepository>().HandleCompensation(e);
+  }else if(service=="booking"&&e.Type=="payment.refunded")await provider.GetRequiredService<IBookingRepository>().HandleRefundResult(e);
+  else if(service=="payment"&&e.Type=="booking.refund_requested")await provider.GetRequiredService<IPaymentRepository>().HandleRefundRequest(e);
+  else if(service=="ticket"&&e.Type=="booking.refunded")await provider.GetRequiredService<ITicketRepository>().CancelRefunded(e);
+  else if(service=="payment"&&e.Type=="booking.payment_rejected")await provider.GetRequiredService<IPaymentRepository>().HandleCompensation(e);
   else if(service=="payment"&&e.Type=="booking.confirmed")await provider.GetRequiredService<IPaymentRepository>().HandleConfirmed(e);
   else if(service=="ticket"&&e.Type=="booking.confirmed")await provider.GetRequiredService<TicketIssuer>().Issue(e);
   else if(service=="notification"&&e.Type=="ticket.issued")await provider.GetRequiredService<NotificationHandler>().Handle(e);

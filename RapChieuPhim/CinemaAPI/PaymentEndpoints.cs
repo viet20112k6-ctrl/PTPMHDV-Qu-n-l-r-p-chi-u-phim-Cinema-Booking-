@@ -62,6 +62,8 @@ public sealed class PaymentEndpoints(IPaymentRepository repo,IHttpClientFactory 
   g.MapPost("/{id:guid}/cash-complete",async(Guid id,HttpContext ctx,PaymentEndpoints p)=>Results.Ok(await p.Cash(id,ctx))).RequireAuthorization(p=>p.RequireRole("STAFF","ADMIN"));
   app.MapGet("/api/v1/invoices/{id:guid}",async(Guid id,HttpContext ctx,PaymentEndpoints p)=>Results.Ok(await p.ReadInvoice(User(ctx.User),id,false))).RequireAuthorization();
   app.MapGet("/api/v1/invoices/by-reservation/{id:guid}",async(Guid id,HttpContext ctx,PaymentEndpoints p)=>Results.Ok(await p.ReadInvoice(User(ctx.User),id,true))).RequireAuthorization();
+  g.MapGet("/refunds/by-reservation/{id:guid}",async(Guid id,HttpContext ctx,IPaymentRepository r)=>Results.Ok(await r.FindRefund(User(ctx.User),id)??throw Missing())).RequireAuthorization();
+  g.MapPost("/refunds/{id:guid}/cash-complete",async(Guid id,HttpContext ctx,IPaymentRepository r)=>Results.Ok(await r.CompleteCashRefund(User(ctx.User),id))).RequireAuthorization(p=>p.RequireRole("STAFF","ADMIN"));
   g.MapPost("/callback",async(PaymentCallback input,PaymentEndpoints p)=>Results.Ok(await p.Callback(input)));
  }
 }

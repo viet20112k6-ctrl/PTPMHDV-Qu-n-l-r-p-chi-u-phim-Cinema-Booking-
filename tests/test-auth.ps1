@@ -1,5 +1,6 @@
-param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice,[switch]$IncludeTickets,[switch]$IncludeCheckin,[switch]$IncludeNotifications)
+param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice,[switch]$IncludeTickets,[switch]$IncludeCheckin,[switch]$IncludeNotifications,[switch]$IncludeRefunds)
 $ErrorActionPreference='Stop'
+if($IncludeRefunds){$IncludeCheckin=$true;if($RealDatabase){throw "Kiểm thử hoàn vé tại lượt này dùng bridge bộ nhớ."}}
 if($IncludeNotifications){$IncludeTickets=$true;if($RealDatabase){throw "Kiểm thử SMTP cục bộ này dùng bridge bộ nhớ."}}
 if($IncludeCheckin){$IncludeTickets=$true}
 if($IncludeTickets){$IncludeInvoice=$true}
@@ -504,6 +505,52 @@ try{
   foreach($m in $mime){if($m -notmatch 'application/pdf' -or $m -notmatch 'image/png' -or $m -notmatch 'JVBERi0xLjQ' -or $m -notmatch 'iVBORw0KGgo'){throw 'Thiếu đính kèm QR/PDF.'}}
   if(-not ($mime|Where-Object {$_ -match [regex]::Escape($customer.email)}) -or -not ($mime|Where-Object {$_ -match [regex]::Escape($workerInput.email)})){throw 'Email không đúng chủ vé.'}
   $script:passed++;Write-Host 'PASS SMTP MIME includes PDF and PNG for both synthetic recipients, no duplicates'
+ }
+ if($IncludeRefunds){
+  $policy=Call GET '/api/v1/refund-policy' 200
+  if($policy.fullHours -ne 24 -or $policy.partialHours -ne 2 -or $policy.partialPercent -ne 50){throw 'Chính sách mặc định sai.'}
+  Call PUT '/api/v1/refund-policy' 403 $policy $s.accessToken|Out-Null
+  Call PUT '/api/v1/refund-policy' 400 @{fullHours=2;partialHours=24;partialPercent=50;exchangeFee=10000} $admin.accessToken|Out-Null
+  Call PUT '/api/v1/refund-policy' 200 $policy $admin.accessToken|Out-Null
+  $quote=Call GET "/api/v1/bookings/$($held2.id)/refund-quote" 200 $null $s.accessToken
+  if($quote.amount -ne $held2.total){throw 'Hoàn đủ tiền sai.'}
+  Call GET "/api/v1/bookings/$($held2.id)/refund-quote" 404 $null $admin.accessToken|Out-Null
+  $path="/api/v1/bookings/$($held2.id)/refund"
+  Call POST $path 400 $null $s.accessToken|Out-Null
+  $pending=Call POST $path 200 $null $s.accessToken $gateway 'refund-full'
+  if($pending.status -ne 'REFUND_PENDING'){throw 'Đơn chưa vào trạng thái chờ hoàn.'}
+  $same=Call POST $path 200 $null $s.accessToken $gateway 'refund-full'
+  if($same.id -ne $pending.id){throw 'Hoàn lặp tạo đơn khác.'}
+  $map=Call GET "/api/v1/showtimes/$($next.id)/seat-map" 200
+  if(($map|Where-Object seatId -eq $held2.items[0].seatId).status -ne 'SOLD'){throw 'Nhả ghế trước khi hoàn tiền.'}
+  $locked=Call GET "/api/v1/tickets/$($rows[0].id)" 200 $null $s.accessToken;if($locked.status -ne 'REFUND_PENDING'){throw 'Vé chưa khóa trước khi hoàn.'}
+  $e=@(Events $booking 'booking.refund_requested' $held2.id);if($e.Count -ne 1){throw 'Event yêu cầu hoàn bị lặp.'};Deliver $payment $e[0];Deliver $payment $e[0]
+  $f=@(Events $payment 'payment.refunded' $held2.id);if($f.Count -ne 1 -or $f[0].payload.amount -ne $quote.amount){throw 'Hoàn tiền mô phỏng bị lặp/sai số tiền.'};Deliver $booking $f[0];Deliver $booking $f[0]
+  Wait-Order $held2.id $s.accessToken 'REFUNDED'
+  $b=@(Events $booking 'booking.refunded' $held2.id);if($b.Count -ne 1){throw 'Sự kiện hoàn vé lặp.'};Deliver $ticket $b[0];Deliver $ticket $b[0]
+  $after=Call GET "/api/v1/tickets/$($rows[0].id)" 200 $null $s.accessToken;if($after.status -ne 'CANCELLED'){throw 'Vé hoàn chưa hủy.'}
+  $map=Call GET "/api/v1/showtimes/$($next.id)/seat-map" 200;if(($map|Where-Object seatId -eq $held2.items[0].seatId).status -ne 'AVAILABLE'){throw 'Hoàn xong chưa nhả ghế.'}
+  $late=Call GET "/api/v1/bookings/$($h.id)/refund-quote" 200 $null $s.accessToken
+  if($late.amount -ne 0){throw 'Vé quá hạn vẫn được báo hoàn.'}
+  Call POST "/api/v1/bookings/$($h.id)/refund" 409 $null $s.accessToken $gateway 'refund-too-late'|Out-Null
+  $q=Call GET "/api/v1/bookings/$($counterHold.id)/refund-quote" 200 $null $counter.accessToken
+  $p=Call POST "/api/v1/bookings/$($counterHold.id)/refund" 200 $null $counter.accessToken $gateway 'refund-cash'
+  $e=@(Events $booking 'booking.refund_requested' $counterHold.id);Deliver $payment $e[0]
+  if(@(Events $payment 'payment.refunded' $counterHold.id).Count -ne 0){throw 'Tiền mặt bị đánh dấu hoàn tự động.'}
+  $cashRefund=Call GET "/api/v1/payments/refunds/by-reservation/$($counterHold.id)" 200 $null $counter.accessToken;if($cashRefund.status -ne 'PENDING'){throw 'Tiền mặt chưa chờ xác nhận.'}
+  Call POST "/api/v1/payments/refunds/$($cashRefund.id)/cash-complete" 403 $null $s.accessToken|Out-Null
+  Call POST "/api/v1/payments/refunds/$($cashRefund.id)/cash-complete" 404 $null $admin.accessToken|Out-Null
+  Call POST "/api/v1/payments/refunds/$($cashRefund.id)/cash-complete" 200 $null $counter.accessToken|Out-Null
+  $f=@(Events $payment 'payment.refunded' $counterHold.id);Deliver $booking $f[0];$b=@(Events $booking 'booking.refunded' $counterHold.id);Deliver $ticket $b[0];Wait-Order $counterHold.id $counter.accessToken 'REFUNDED'
+  $partial=Call POST '/api/v1/showtimes' 200 @{movieId=$film.id;auditoriumId=$room.id;startsAt=[DateTimeOffset]::UtcNow.AddHours(3).ToString('o');basePrice=80000;format=$updated.format} $admin.accessToken
+  $hold=Call POST '/api/v1/bookings/hold' 200 @{showtimeId=$partial.id;seatIds=@($standard[1].seatId);channel='ONLINE'} $s.accessToken $gateway 'partial-hold'
+  $payment3=Call POST '/api/v1/payments' 200 @{reservationId=$hold.id;method='MOCK'} $s.accessToken $gateway 'partial-payment'
+  Call POST "/api/v1/payments/$($payment3.id)/mock-complete" 200 @{success=$true} $s.accessToken|Out-Null
+  $e=@(Events $payment 'payment.succeeded' $hold.id);Deliver $booking $e[0];$e=@(Events $booking 'booking.confirmed' $hold.id);Deliver $ticket $e[0]
+  $partialQuote=Call GET "/api/v1/bookings/$($hold.id)/refund-quote" 200 $null $s.accessToken
+  if($partialQuote.amount -ne $hold.total/2){throw 'Báo giá hoàn 50% sai.'}
+  Call POST "/api/v1/bookings/$($hold.id)/refund" 200 $null $s.accessToken $gateway 'partial-refund'|Out-Null
+  $e=@(Events $booking 'booking.refund_requested' $hold.id);Deliver $payment $e[0];$f=@(Events $payment 'payment.refunded' $hold.id);if($f[0].payload.amount -ne $partialQuote.amount){throw 'Hoàn một phần sai số tiền.'};Deliver $booking $f[0];$b=@(Events $booking 'booking.refunded' $hold.id);Deliver $ticket $b[0];Wait-Order $hold.id $s.accessToken 'REFUNDED'
  }
  Write-Host "PASSED $passed HTTP checks. Storage: $(if($RealDatabase){'isolated PostgreSQL'}else{'test memory only'})."
 }finally{
