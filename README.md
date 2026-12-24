@@ -5,7 +5,7 @@ Dự án quản lý rạp chiếu phim theo kế hoạch thực hiện từng gi
 ## Cấu trúc thư mục
 
 - `docs/sprint-1/`: đặc tả yêu cầu, kiến trúc, sơ đồ cơ sở dữ liệu, sơ đồ tuần tự.
-- `database/`: cấu trúc cơ sở dữ liệu riêng cho 9 dịch vụ.
+- `database/`: 9 tệp cấu trúc cơ sở dữ liệu tiếng Việt không dấu; [từ điển dữ liệu và liên kết](docs/tu-dien-du-lieu.md).
 - `RapChieuPhim/Model`, `DAL`, `BLL`: mô hình dữ liệu dùng chung, truy cập dữ liệu, nghiệp vụ.
 - `RapChieuPhim/CinemaAPI`: máy chủ ASP.NET Core triển khai riêng theo tên dịch vụ.
 - `RapChieuPhim/RapChieuPhim`: giao diện ASP.NET Core.

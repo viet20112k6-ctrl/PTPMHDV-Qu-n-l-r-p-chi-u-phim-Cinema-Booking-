@@ -14,5 +14,5 @@ app.UseExceptionHandler(h=>h.Run(async ctx=>{var e=ctx.Features.Get<IExceptionHa
 app.MapGet("/health",async(ServiceHealthCheck check,CancellationToken ct)=>{var health=await check.GetAsync(service,requireDb,ct);return Results.Json(health,statusCode:health.Status=="DOWN"?503:200);});
 app.MapOpenApi();
 // Each independent process will register only its service's endpoints during Sprint 2–4.
-app.MapGet("/service",()=>new {service,framework=".NET 10",database=service+"_db",stage="Sprint 1.2.1"});
+app.MapGet("/service",()=>new {service,framework=".NET 10",database=ServiceNames.DatabaseName(service),stage="Sprint 1.2.1"});
 app.Run();
