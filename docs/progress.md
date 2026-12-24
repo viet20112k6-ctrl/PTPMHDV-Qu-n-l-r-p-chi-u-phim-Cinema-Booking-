@@ -1,15 +1,66 @@
-# Tiến độ thực hiện Master Plan (.NET)
-- [x] 1.1 SRS, use case, quy tắc và tiêu chí nghiệm thu.
-- [x] 1.2 Thiết kế 9 service và thay thế công nghệ bằng C#/.NET.
-- [x] 1.3 ERD, 9 schema PostgreSQL. DDL chưa được thực chạy.
-- [x] 1.4 Sequence, saga và thiết kế Redis Lua/optimistic concurrency.
-- [ ] 2.1 Hạ tầng: source scaffold, Docker Compose và Gateway; build 0 lỗi/0 cảnh báo; thử auth và booking riêng, frontend và gateway proxy 200; chưa chạy Docker/PG/Redis/Kafka thực.
-- [x] 2.2 UI mock phim, lịch chiếu, login và menu 3 vai trò; kiểm tra trực tiếp đạt.
-- [x] 2.3 UI template JSON, giữ ghế 10 phút, checkout mock; kiểm thử local đạt.
-- [ ] 2.4 Đã có UI mock quầy, admin/dashboard; test model đạt trên cloud, cần sync và kiểm thử UI trên máy Việt.
-- [x] 2.5 Hợp đồng OpenAPI 9 service, schema Kafka event; kiểm tra JSON/ref/parameter; chưa phải kết quả API runtime.
-- [ ] Sprint 2: 3.1–4.4.
-- [ ] Sprint 3: 5.1–7.2.
-- [ ] Sprint 4: 8.1–10.2.
+# Tiến độ thực hiện kế hoạch quản lý rạp chiếu phim (C#/.NET)
 
-Mỗi mục có commit riêng. Dữ liệu test và bí mật cấu hình nằm ngoài GitHub. Master Plan Excel gốc chưa bị sửa.
+**Cách đọc:** [x] đã hoàn thành phạm vi mục; [ ] chưa hoàn thành hoặc còn bước kiểm thử. Không tính chức năng giả lập là nghiệp vụ thật.
+
+## Giai đoạn 1 (tuần 1–2) — Phân tích, thiết kế và giao diện mẫu
+
+### 1. Phân tích và thiết kế
+- [x] **1.1 Đặc tả yêu cầu và ca sử dụng:** quản trị viên, nhân viên bán vé, khách hàng; quy tắc và tiêu chí nghiệm thu.
+- [x] **1.2 Kiến trúc hệ thống:** phân chia 9 dịch vụ, chọn C#/.NET và vẽ sơ đồ kiến trúc.
+- [x] **1.3 Thiết kế cơ sở dữ liệu:** sơ đồ ERD và cấu trúc 9 cơ sở dữ liệu PostgreSQL; chưa chạy lệnh tạo bảng trên máy chủ thật.
+- [x] **1.4 Thiết kế luồng đặt vé:** sơ đồ tuần tự, thanh toán, soát vé, hoàn/đổi vé và cơ chế khóa ghế.
+
+### 2. Hạ tầng và giao diện dữ liệu mẫu
+- [ ] **2.1 Khởi tạo hạ tầng:** đã có khung mã nguồn, Docker Compose, cổng API YARP. Biên dịch 0 lỗi, 0 cảnh báo; đã thử riêng dịch vụ xác thực, đặt vé và định tuyến cổng API. Chưa kiểm thử Docker, PostgreSQL, Redis, Kafka thật.
+- [x] **2.2 Giao diện mẫu:** đăng nhập, phân quyền 3 vai trò, danh sách phim và lịch chiếu; đã kiểm thử trên máy.
+- [x] **2.3 Đặt vé mẫu:** sơ đồ ghế JSON, giữ ghế 10 phút, thanh toán giả lập; đã kiểm thử trên máy.
+- [ ] **2.4 Giao diện quầy và quản trị:** đã xây dựng bán vé, soát vé QR, quản trị và bảng tổng quan; kiểm thử logic đạt trên máy đám mây, cần kiểm thử giao diện trên máy Windows.
+- [x] **2.5 Đặc tả API và sự kiện:** OpenAPI cho 9 dịch vụ và cấu trúc sự kiện Kafka; đã kiểm tra JSON, tham chiếu và tham số. Chưa phải kết quả chạy nghiệp vụ thật.
+
+## Giai đoạn 2 (tuần 3–4) — Xác thực, danh mục và đặt vé
+
+### 3. Xác thực và danh mục
+- [ ] **3.1 Đăng ký, đăng nhập và phân quyền:** JWT, cổng API xác thực, kết nối giao diện.
+- [ ] **3.2 Quản lý phim:** thêm, xem, sửa, xóa phim, thể loại, thời lượng, phân loại độ tuổi.
+- [ ] **3.3 Quản lý rạp và phòng chiếu:** mẫu sơ đồ ghế, tạo ghế.
+- [ ] **3.4 Quản lý suất chiếu:** chống trùng giờ, định giá theo giờ và ghế.
+
+### 4. Chức năng đặt vé cốt lõi
+- [ ] **4.1 Giữ ghế tạm thời:** sơ đồ ghế, Redis Lua, hết hạn sau 10 phút.
+- [ ] **4.2 Chống đặt trùng ghế:** chỉ mục duy nhất, khóa lạc quan, tự giải phóng ghế hết hạn.
+- [ ] **4.3 Cập nhật ghế tức thời:** WebSocket/SignalR và kết nối giao diện.
+- [ ] **4.4 Kiểm thử đồng thời:** 500 yêu cầu giữ cùng một ghế với k6; chỉ một yêu cầu thành công.
+
+## Giai đoạn 3 (tuần 5–6) — Thanh toán, phát hành, soát và hoàn/đổi vé
+
+### 5. Thanh toán và điều phối giao dịch
+- [ ] **5.1 Thanh toán:** giao dịch thử nghiệm hoặc giả lập, thông báo IPN, chống xử lý lặp.
+- [ ] **5.2 Xác nhận đơn qua Kafka:** hộp thư sự kiện (Outbox), điều phối giao dịch (Saga), xử lý thanh toán lỗi và hết hạn.
+- [ ] **5.3 Hóa đơn và bán vé tại quầy:** thu tiền mặt.
+
+### 6. Phát hành và soát vé
+- [ ] **6.1 Tạo vé:** mã QR có chữ ký HMAC, in vé PDF.
+- [ ] **6.2 Soát vé:** quét QR, ngăn sử dụng vé hai lần.
+- [ ] **6.3 Gửi vé:** email chứa QR và PDF.
+
+### 7. Hoàn và đổi vé
+- [ ] **7.1 Hoàn vé:** chính sách cấu hình được, hoàn tiền.
+- [ ] **7.2 Đổi vé:** sang suất hoặc ghế khác, xử lý chênh lệch tiền.
+
+## Giai đoạn 4 (tuần 7–8) — Báo cáo, chất lượng và bàn giao
+
+### 8. Báo cáo doanh thu
+- [ ] **8.1 Tổng hợp doanh thu:** nhận sự kiện Kafka, tính theo phim và suất chiếu.
+- [ ] **8.2 Bảng tổng quan doanh thu:** biểu đồ, xuất Excel.
+
+### 9. Chất lượng và vận hành
+- [ ] **9.1 Bảo vệ và chịu lỗi API:** giới hạn tần suất đặt vé, ngắt mạch khi lỗi, thử lại.
+- [ ] **9.2 Dữ liệu mẫu và giám sát:** theo dõi hệ thống bằng OpenTelemetry, Prometheus, Grafana.
+- [ ] **9.3 Kiểm thử:** kiểm thử đơn vị và tích hợp với PostgreSQL, Redis, Kafka.
+- [ ] **9.4 Tài liệu, tích hợp tự động và đóng gói:** Swagger, Postman, GitHub Actions, Docker.
+
+### 10. Bàn giao
+- [ ] **10.1 Báo cáo và hướng dẫn:** báo cáo Word, cài đặt, sử dụng.
+- [ ] **10.2 Nghiệm thu:** kiểm thử tổng thể, bài trình chiếu bảo vệ, video minh họa và nộp bài.
+
+Mỗi mục có commit riêng. Dữ liệu riêng tư và bí mật cấu hình không đưa lên GitHub. Tên công nghệ, định danh mã nguồn và đường dẫn kỹ thuật giữ nguyên để dễ đối chiếu.
