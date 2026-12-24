@@ -60,7 +60,46 @@ jobs:
       SERVICE_INTERNAL_KEY: local-ci-only-demo-not-a-real-secret-long
       TICKET_QR_KEY: local-ci-only-demo-not-a-real-secret-long
       GRAFANA_ADMIN_PASSWORD: local-ci-only-demo
+      TELEMETRY_ENABLED: "true"
+      COMPOSE_PROJECT_NAME: cinema-ci
     steps:
       - uses: actions/checkout@v4
       - run: docker compose --profile observability config --quiet
       - run: docker compose build auth gateway frontend
+      - name: Khởi động toàn bộ Compose cô lập
+        run: docker compose --profile observability up -d --build
+      - name: Smoke test Gateway, 9 service, Kafka và giám sát
+        shell: bash
+        run: |
+          set -euo pipefail
+          wait_url() {
+            for n in $(seq 1 90); do
+              if curl -fsS --max-time 2 "$1" >/dev/null 2>&1; then echo "PASS $1"; return; fi
+              sleep 2
+            done
+            echo "Không sẵn sàng: $1"; exit 1
+          }
+          wait_url http://127.0.0.1:5090/gateway-health
+          for port in $(seq 5101 5109); do wait_url "http://127.0.0.1:$port/health"; done
+          wait_url http://127.0.0.1:5090/api/v1/movies
+          wait_url http://127.0.0.1:8025
+          wait_url http://127.0.0.1:9090/-/ready
+          wait_url http://127.0.0.1:3000/api/health
+          for n in $(seq 1 40); do
+            if docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list >/dev/null 2>&1; then echo "PASS Kafka broker"; break; fi
+            if [ "$n" = 40 ]; then exit 1; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:5090/api/v1/movies >/dev/null
+          for n in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:9464/metrics > /tmp/cinema-ci-metrics.txt && grep -q 'http_server_request_duration' /tmp/cinema-ci-metrics.txt; then echo "PASS Collector nhận metric HTTP thật"; break; fi
+            if [ "$n" = 90 ]; then exit 1; fi
+            sleep 2
+          done
+          curl -fsS 'http://127.0.0.1:9090/api/v1/query?query=up%7Bjob%3D%22cinema-otel%22%7D' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"]=="success" and any(x["value"][1]=="1" for x in d["data"]["result"]); print("PASS Prometheus scrape")'
+      - name: Chẩn đoán stack thử nghiệm
+        if: failure()
+        run: docker compose --profile observability ps && docker compose --profile observability logs --tail 40 postgres kafka otel-collector prometheus grafana
+      - name: Dọn stack CI dùng một lần
+        if: always()
+        run: docker compose --profile observability down --volumes --remove-orphans
