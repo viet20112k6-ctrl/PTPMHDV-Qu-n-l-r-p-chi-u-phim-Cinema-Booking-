@@ -30,6 +30,7 @@ $env:Logging__LogLevel__Yarp="Warning";$env:Logging__LogLevel__System__Net__Http
 $env:Secrets__Jwt=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
 $env:Service__Name='auth'
 $env:Service__RequireDatabase=if($RealDatabase){'true'}else{'false'}
+$env:Gateway__RequireRedis=if($RealDatabase -and $IncludeBooking){"true"}else{"false"};if(!$RealDatabase){$env:Redis__Connection=""}
 $env:Auth__UseMemoryForTests=if($RealDatabase){'false'}else{'true'}
 # RealDatabase only accepts explicit isolated DB configuration; never run against user data.
 if($RealDatabase -and $IncludeTickets -and (!$env:TicketTestConnectionString -or $env:TicketTestConnectionString -notmatch 'Database=csdl_ve_test(?:;|$)')){throw 'Cần TicketTestConnectionString cho CSDL riêng csdl_ve_test.'}
@@ -566,6 +567,17 @@ try{
   $zip=[IO.Compression.ZipArchive]::new([IO.MemoryStream]::new($xlsx.RawContentStream.ToArray()))
   try{$reader=[IO.StreamReader]::new($zip.GetEntry('xl/worksheets/sheet1.xml').Open());try{[xml]$sheet=$reader.ReadToEnd()}finally{$reader.Dispose()};$sum=[decimal]0;foreach($row in @($sheet.worksheet.sheetData.row)|Where-Object {[int]$_.r -gt 1}){$cell=$row.c|Where-Object r -match '^F\d+$';$sum+=[decimal]$cell.v};if($sum -ne $net){throw 'Excel thật không khớp báo cáo.'}}finally{$zip.Dispose()}
   $script:passed++;Write-Host "PASS real Report/Kafka/PostgreSQL and Excel: gross=$gross refund=$refunded adjustment=$adj net=$net"
+  # Gateway uses Redis for rate limiting; choose distinct synthetic users.
+  $g2="http://127.0.0.1:$(Get-Port)";$env:Gateway__HoldPerMinute="3"
+  $procs+=Start-App 'Gateway' 'Gateway.dll' $g2 '.redis-rate';Wait-Ready "$g2/gateway-health"
+  $limitUser=Call POST '/api/v1/auth/register' 201 @{email="limit-$tag@example.test";fullName='Rate test';password=[Guid]::NewGuid().ToString('N')}
+  $otherUser=Call POST '/api/v1/auth/register' 201 @{email="limit-other-$tag@example.test";fullName='Rate test other';password=[Guid]::NewGuid().ToString('N')}
+  $badBody=@{showtimeId=[Guid]::Empty;seatIds=@();channel='ONLINE'}
+  for($i=0;$i -lt 3;$i++){Call POST '/api/v1/bookings/hold' 400 $badBody $limitUser.accessToken $g2 "real-rate-$i"|Out-Null}
+  $rateResponse=Invoke-WebRequest "$g2/api/v1/bookings/hold" -Method Post -ContentType 'application/json' -Headers @{Authorization="Bearer $($limitUser.accessToken)";'Idempotency-Key'='real-rate-block'} -Body (ConvertTo-Json $badBody -Compress) -SkipHttpErrorCheck
+  if($rateResponse.StatusCode -ne 429 -or !$rateResponse.Headers['Retry-After']){throw 'Gateway Redis không giới hạn hoặc thiếu Retry-After.'}
+  Call POST '/api/v1/bookings/hold' 400 $badBody $otherUser.accessToken $g2 'real-rate-other'|Out-Null
+  $script:passed++;Write-Host 'PASS real Gateway Redis per-user rate limiter and Retry-After'
  }
  if($IncludeNotifications){
   Call GET '/api/v1/notifications' 403 $null $s.accessToken|Out-Null

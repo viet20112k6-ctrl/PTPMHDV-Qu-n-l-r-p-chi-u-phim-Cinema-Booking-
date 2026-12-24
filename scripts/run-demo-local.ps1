@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 if(!$DemoOnly){throw 'Chỉ chạy với -DemoOnly; dữ liệu bộ nhớ sẽ mất khi dừng.'}
 $root=Split-Path $PSScriptRoot -Parent
 $env:ASPNETCORE_ENVIRONMENT='Development';$env:Service__RequireDatabase='false'
-$env:ConnectionStrings__ServiceDb='';$env:Redis__Connection='';$env:Kafka__BootstrapServers='';$env:Smtp__Enabled='false';$env:Telemetry__Enabled='false'
+$env:Gateway__RequireRedis='false';$env:ConnectionStrings__ServiceDb='';$env:Redis__Connection='';$env:Kafka__BootstrapServers='';$env:Smtp__Enabled='false';$env:Telemetry__Enabled='false'
 $env:Saga__UseTestBridge='true';$env:Booking__TestHoldSeconds='600'
 foreach($service in @('Auth','Movie','Cinema','Showtime','Booking','Payment','Ticket','Notification','Report')){[Environment]::SetEnvironmentVariable($service+'__UseMemoryForTests','true','Process')}
 foreach($key in @('Jwt','InternalService','PaymentCallback','TicketQr','SagaTestBridge')){[Environment]::SetEnvironmentVariable('Secrets__'+$key,[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48)),'Process')}

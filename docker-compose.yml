@@ -165,6 +165,8 @@ services:
       Telemetry__Enabled: ${TELEMETRY_ENABLED:-false}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       Secrets__Jwt: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}
+      Redis__Connection: redis:6379
+      Gateway__RequireRedis: "true"
       ReverseProxy__Clusters__auth__Destinations__default__Address: http://auth:8080/
       ReverseProxy__Clusters__movie__Destinations__default__Address: http://movie:8080/
       ReverseProxy__Clusters__cinema__Destinations__default__Address: http://cinema:8080/
