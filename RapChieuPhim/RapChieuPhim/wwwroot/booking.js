@@ -1,0 +1,25 @@
+"use strict";
+window.CinemaRealBooking=(()=>{
+ const get=async path=>{const r=await fetch("/api/v1"+path);if(!r.ok)throw Error("Không tải được sơ đồ ghế ("+r.status+").");return r.json()};
+ async function seats(showId,counter=false){
+  try{const all=await get("/showtimes/"+showId+"/seat-map");if(!route().startsWith("real-seat/"+showId))return;
+   const selected=new Set();let lastSelection="",key="";
+   target.innerHTML=title("Chọn ghế thật","Giữ 10 phút; tối đa 8 ghế, ghế đôi chọn theo cặp.")+'<div class="split"><div class="panel"><div class="screen">MÀN HÌNH</div><div class="legend"><span class="seat">Thường</span><span class="seat vip">VIP</span><span class="seat couple">Đôi</span><span class="seat held">Đã giữ/bán</span></div><div class="seat-wrap"><div class="seat-grid" id="realSeatGrid"></div></div></div><aside class="panel"><p id="realChosen">Chưa chọn ghế</p><p id="realTotal" class="metric">0 ₫</p><button id="realHold" disabled>Giữ ghế thật</button></aside></div>';
+   const grid=$("#realSeatGrid"),button=$("#realHold");grid.style.gridTemplateColumns="repeat("+Math.max(1,...all.map(s=>s.column))+",minmax(35px,1fr))";
+   function redraw(){grid.innerHTML=all.map(s=>'<button class="seat '+esc(s.type.toLowerCase())+' '+esc(s.status.toLowerCase())+' '+(selected.has(s.seatId)?"selected":"")+'" data-seat="'+s.seatId+'" style="grid-column:'+s.column+';grid-row:'+s.row+'" '+(s.status!=="AVAILABLE"?"disabled":"")+' title="'+esc(money(s.price))+'">'+esc(s.label)+'</button>').join("");const chosen=all.filter(s=>selected.has(s.seatId));$("#realChosen").textContent=chosen.map(s=>s.label).join(", ")||"Chưa chọn ghế";$("#realTotal").textContent=money(chosen.reduce((sum,s)=>sum+s.price,0));button.disabled=!chosen.length;
+    grid.querySelectorAll("[data-seat]").forEach(b=>b.onclick=()=>{const s=all.find(x=>x.seatId===b.dataset.seat);const group=s.type==="COUPLE"?all.filter(x=>x.pairId===s.pairId):[s];if(group.some(x=>x.status!=="AVAILABLE"))return notify("Ghế đôi không còn đủ cặp.",true);if(selected.has(s.seatId))group.forEach(x=>selected.delete(x.seatId));else if(selected.size+group.filter(x=>!selected.has(x.seatId)).length<=8)group.forEach(x=>selected.add(x.seatId));else return notify("Tối đa 8 ghế.",true);redraw()})
+   }redraw();
+   button.onclick=async()=>{button.disabled=true;const ids=[...selected].sort(),digest=ids.join(",");if(digest!==lastSelection){lastSelection=digest;key=crypto.randomUUID()}try{const r=await CinemaAuth.authorized("/bookings/hold","POST",{showtimeId:showId,seatIds:ids,channel:counter?"COUNTER":"ONLINE"},{"Idempotency-Key":key});location.hash="real-checkout/"+r.id}catch(e){notify(e.message,true);button.disabled=false}};
+  }catch(e){target.innerHTML=title("Không tải được sơ đồ ghế thật");notify(e.message,true)}
+ }
+ async function checkout(id){
+  try{let r=await CinemaAuth.authorized("/bookings/"+id);if(route()!=="real-checkout/"+id)return;
+   target.innerHTML=title("Đơn giữ ghế "+r.id,"Giá đã chốt từ máy chủ")+'<div class="panel"><span class="pill">'+esc(r.status)+'</span>'+r.items.map(i=>'<p>'+esc(i.label)+' · '+money(i.lockedPrice)+'</p>').join("")+'<h3>Tổng tiền: '+money(r.total)+'</h3><p id="realRemaining"></p>'+(r.status==="HELD"?'<button class="secondary" id="realCancel">Hủy giữ ghế</button><p class="muted">Thanh toán thật sẽ được nối tại mục 5.1. Chưa thu tiền.</p>':'')+'</div>';
+   if(r.status==="HELD"){const update=()=>{let ms=Math.max(0,Date.parse(r.expiresAt)-Date.now());$("#realRemaining").textContent="Còn "+Math.floor(ms/60000)+":"+String(Math.floor(ms/1000)%60).padStart(2,"0");if(!ms){clearInterval(timer);timer=null;void checkout(id)}};update();if(Date.parse(r.expiresAt)>Date.now())timer=setInterval(update,1000);
+    $("#realCancel").onclick=async()=>{try{await CinemaAuth.authorized("/bookings/"+id+"/hold","DELETE");await render()}catch(e){notify(e.message,true)}};
+   }
+  }catch(e){target.innerHTML=title("Không tìm thấy đơn");notify(e.message,true)}
+ }
+ async function list(container){try{const rows=await CinemaAuth.authorized("/bookings/me");if(!container.isConnected)return;container.innerHTML=rows.length?rows.map(b=>'<article class="card"><span class="pill">'+esc(b.status)+'</span><p>Ghế '+esc(b.items.map(i=>i.label).join(", "))+'</p><p>'+money(b.total)+'</p><a class="button secondary" href="#real-checkout/'+b.id+'">Xem đơn thật</a></article>').join(""):'<p>Chưa có đơn thật.</p>'}catch(e){container.textContent=e.message}}
+ return {seats,checkout,list};
+})();

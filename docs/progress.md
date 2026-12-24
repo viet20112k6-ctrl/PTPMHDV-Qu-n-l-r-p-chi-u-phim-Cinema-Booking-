@@ -26,7 +26,7 @@
 - [ ] **3.4 Quản lý suất chiếu:** 90%: tạo/hủy suất, lấy thời lượng phim và định dạng phòng qua HTTP, chống trùng giờ bằng ràng buộc PostgreSQL, tính giá theo loại ghế/giờ/ngày/định dạng, nối giao diện. 98/98 kiểm thử HTTP 3.1–3.4 với kho bộ nhớ đạt; chưa thử PostgreSQL thật và thao tác trình duyệt.
 
 ### 4. Chức năng đặt vé cốt lõi
-- [ ] **4.1 Giữ ghế tạm thời:** sơ đồ ghế, Redis Lua, hết hạn sau 10 phút.
+- [ ] **4.1 Giữ ghế tạm thời:** 85%: sơ đồ ghế thật, giữ đồng thời 1–8 ghế trong 10 phút bằng Redis Lua, kiểm tra cặp ghế đôi, khóa giá và lưu đơn/PostgreSQL, khóa chống lặp, kiểm tra chủ đơn, hủy giữ và nối giao diện. 123/123 kiểm thử HTTP (3.1–4.1) với kho bộ nhớ đạt; chưa kiểm thử Redis/PostgreSQL thật, hết hạn theo thời gian thực và thao tác trình duyệt.
 - [ ] **4.2 Chống đặt trùng ghế:** chỉ mục duy nhất, khóa lạc quan, tự giải phóng ghế hết hạn.
 - [ ] **4.3 Cập nhật ghế tức thời:** WebSocket/SignalR và kết nối giao diện.
 - [ ] **4.4 Kiểm thử đồng thời:** 500 yêu cầu giữ cùng một ghế với k6; chỉ một yêu cầu thành công.

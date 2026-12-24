@@ -3,7 +3,7 @@
   "info": {
     "title": "Cinema Booking booking-service",
     "version": "1.0.0",
-    "description": "Design contract Sprint 1, not proof of implementation."
+    "description": "Mục 4.1 đã triển khai seat-map, hold, cancel hold, bookings/me và chi tiết; các nghiệp vụ hoàn/đổi, thanh toán triển khai sau. Redis/PostgreSQL thực tế cần kiểm thử."
   },
   "servers": [
     {
@@ -617,6 +617,17 @@
               "AVAILABLE",
               "HELD",
               "SOLD"
+            ]
+          },
+          "pairId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
