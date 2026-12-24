@@ -29,3 +29,4 @@ Container tự dọn sau khi kết thúc. Không truyền chuỗi kết nối c�
 ## Trạng thái xác minh
 
 Project InfrastructureChecks restore và build thành công, 0 lỗi và 0 cảnh báo trên .NET 10. Kiểm thử hồi quy toàn bộ gồm SMTP demo và báo cáo: 343/343 HTTP đạt. Máy phát triển chưa có Docker daemon nên chưa chạy Testcontainers tại chỗ. Kết quả chạy bộ nhớ không thay thế kết quả hạ tầng thật. Mục 9.4 sẽ cấu hình CI để chạy hai nhóm độc lập.
+Cập nhật CI 24/12/2026: lần chạy 51595931431 đạt 23/23 nhóm kiểm tra Testcontainers, trong đó 207/207 HTTP qua PostgreSQL, Redis, Kafka thật. Ba job đều xanh. Hoàn/đổi, báo cáo, SMTP trên container còn cần mở rộng.
