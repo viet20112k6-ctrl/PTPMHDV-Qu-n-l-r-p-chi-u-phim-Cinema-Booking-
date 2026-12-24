@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Cinema event v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "user.registered",
+        "movie.updated",
+        "auditorium.updated",
+        "showtime.created",
+        "showtime.cancelled",
+        "booking.held",
+        "booking.expired",
+        "booking.confirmed",
+        "booking.refund_requested",
+        "booking.refunded",
+        "booking.exchanged",
+        "payment.created",
+        "payment.succeeded",
+        "payment.failed",
+        "payment.refunded",
+        "ticket.issued",
+        "ticket.checked_in",
+        "ticket.cancelled"
+      ]
+    },
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "aggregateId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "eventId",
+    "type",
+    "version",
+    "aggregateId",
+    "correlationId",
+    "occurredAt",
+    "payload"
+  ]
+}

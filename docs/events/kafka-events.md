@@ -1,0 +1,14 @@
+# Kafka event contract v1
+Topic: `cinema.events.v1` (partition key = aggregateId). Envelope theo event-envelope.schema.json. EventID duy nhất; outbox publisher đọc unpublished rows và cập nhật sau khi broker ack; consumer ghi processed_events trong cùng transaction với state. Retry có backoff, DLQ sau ngưỡng. Không phát mật khẩu/hash/JWT hoặc dữ liệu thanh toán thật.
+| Event | Producer | Consumer | Payload tối thiểu |
+|---|---|---|---|
+| showtime.created | showtime | booking/report | showtimeId,movieId,auditoriumId,startsAt,endsAt |
+| booking.held/expired | booking | realtime | reservationId,showtimeId,seatIds,status,expiresAt |
+| payment.succeeded/failed | payment | booking | paymentId,reservationId,amount,status |
+| booking.confirmed | booking | ticket/report | reservationId,userId,showtimeId,items,total |
+| ticket.issued | ticket | notification | ticketId,reservationId,seatLabel,showtimeId,userId |
+| booking.refund_requested | booking | payment | reservationId,refundId,amount |
+| payment.refunded | payment | booking/report | paymentId,reservationId,refundId,amount |
+| booking.refunded/exchanged | booking | ticket/report | reservationId,newReservationId?,amount |
+| ticket.checked_in/cancelled | ticket | report | ticketId,reservationId,status |
+Schema là hợp đồng thiết kế mục 2.5, chưa khẳng định mọi producer/consumer đã triển khai.
