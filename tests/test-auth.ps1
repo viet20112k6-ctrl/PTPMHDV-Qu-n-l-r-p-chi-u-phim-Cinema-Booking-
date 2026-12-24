@@ -1,5 +1,6 @@
-param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice,[switch]$IncludeTickets,[switch]$IncludeCheckin,[switch]$IncludeNotifications,[switch]$IncludeRefunds,[switch]$IncludeExchange,[switch]$ExchangeExpiryTest,[switch]$IncludeReport,[switch]$IncludeExport)
+param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice,[switch]$IncludeTickets,[switch]$IncludeCheckin,[switch]$IncludeNotifications,[switch]$IncludeRefunds,[switch]$IncludeExchange,[switch]$ExchangeExpiryTest,[switch]$IncludeReport,[switch]$IncludeExport,[switch]$RateTest)
 $ErrorActionPreference='Stop'
+if($RateTest){$IncludeBooking=$true}
 if($IncludeExport){$IncludeReport=$true}
 if($IncludeReport){$IncludeExchange=$true;if($RealDatabase){throw "Kiểm thử báo cáo lượt này dùng bridge bộ nhớ."}}
 if($ExchangeExpiryTest){if($RealDatabase){throw "Thử hết hạn đổi vé chỉ dùng bộ nhớ."};$IncludeTickets=$true;$ShortHoldTest=$true}
@@ -22,6 +23,7 @@ function Get-Port {$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0
 $ap=Get-Port;$gp=Get-Port;$fp=Get-Port;$mp=Get-Port;$cp=Get-Port;$sp=Get-Port;$bp=Get-Port;$pp=Get-Port;$tp=Get-Port;$np=Get-Port;$rp=Get-Port;$smtpPort=Get-Port
 $auth="http://127.0.0.1:$ap";$gateway="http://127.0.0.1:$gp";$front="http://127.0.0.1:$fp";$movie="http://127.0.0.1:$mp";$cinema="http://127.0.0.1:$cp";$showtime="http://127.0.0.1:$sp";$booking="http://127.0.0.1:$bp";$payment="http://127.0.0.1:$pp";$ticket="http://127.0.0.1:$tp";$notification="http://127.0.0.1:$np";$report="http://127.0.0.1:$rp"
 $env:ASPNETCORE_ENVIRONMENT='Development'
+$env:Gateway__HoldPerMinute=if($RateTest){"3"}else{"1000"}
 $env:Logging__LogLevel__Yarp="Warning";$env:Logging__LogLevel__System__Net__Http__HttpClient="Warning"
 $env:Secrets__Jwt=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
 $env:Service__Name='auth'
@@ -226,7 +228,7 @@ try{
   $bookable=Call POST '/api/v1/showtimes' 200 $i $admin.accessToken
   Call GET '/showtime.js' 200|Out-Null
  }
- if($IncludeBooking -and !$ShortHoldTest){
+ if($IncludeBooking -and !$ShortHoldTest -and !$RateTest){
   $path="/api/v1/showtimes/$($bookable.id)/seat-map"
   $seatMap=Call GET $path 200
   if($seatMap.Count -ne 8 -or ($seatMap|Where-Object status -ne 'AVAILABLE')){throw 'Sơ đồ ban đầu sai.'}
@@ -655,6 +657,13 @@ try{
    $script:passed++;Write-Host 'PASS workbook 3 worksheets, numeric net reconciles'
   }finally{$zip.Dispose();$ms.Dispose()}
   Call GET '/report.js' 200|Out-Null
+ }
+ if($RateTest){
+  $h=@{showtimeId=$bookable.id;seatIds=@([Guid]::NewGuid().ToString());channel='ONLINE'}
+  1..3|ForEach-Object {Call POST '/api/v1/bookings/hold' 400 $h $s.accessToken|Out-Null}
+  Call POST '/api/v1/bookings/hold' 429 $h $s.accessToken|Out-Null
+  Call POST '/api/v1/bookings/hold' 400 $h $admin.accessToken|Out-Null
+  Write-Host 'PASS per-account hold limiter: fourth call 429, other account unaffected'
  }
  Write-Host "PASSED $passed HTTP checks. Storage: $(if($RealDatabase){'isolated PostgreSQL'}else{'test memory only'})."
 }finally{
