@@ -30,6 +30,8 @@ public static class ReportEndpoints{
   app.UseAuthentication();app.UseAuthorization();var g=app.MapGroup("/api/v1/reports/revenue").RequireAuthorization(p=>p.RequireRole("ADMIN"));
   g.MapGet("/by-movie",async(IReportRepository r,DateTimeOffset? from,DateTimeOffset? to)=>Results.Ok((await Query(r,from,to)).Movies));
   g.MapGet("/by-showtime",async(IReportRepository r,DateTimeOffset? from,DateTimeOffset? to)=>Results.Ok((await Query(r,from,to)).Showtimes));
+  g.MapGet("/summary",async(IReportRepository r,DateTimeOffset? from,DateTimeOffset? to)=>Results.Ok(await Query(r,from,to)));
+  g.MapGet("/export",async(IReportRepository r,DateTimeOffset? from,DateTimeOffset? to)=>Results.File(ReportExport.Create(await Query(r,from,to)),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","bao-cao-doanh-thu.xlsx"));
   g.MapGet("/daily",async(IReportRepository r,DateTimeOffset? from,DateTimeOffset? to)=>Results.Ok((await Query(r,from,to)).Daily));
  }
 }

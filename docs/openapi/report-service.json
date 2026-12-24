@@ -3,7 +3,7 @@
   "info": {
     "title": "Cinema Booking report-service",
     "version": "1.0.0",
-    "description": "8.1 báo cáo doanh thu từ booking.confirmed/refunded/exchanged, lọc khoảng [from,to), ngày VN. Net = gross - refunded + adjustment. Export ở 8.2."
+    "description": "8.1–8.2 báo cáo và xuất Excel 3 sheet theo phim/suất/ngày, lọc [from,to), nhóm ngày VN. Net = gross - refunded + adjustment."
   },
   "servers": [
     {
@@ -227,6 +227,89 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ]
+      }
+    },
+    "/reports/revenue/summary": {
+      "get": {
+        "summary": "Snapshot doanh thu ba chiều",
+        "operationId": "get__reports__revenue__summary",
+        "x-required-role": "ADMIN",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "movies": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Revenue"
+                      }
+                    },
+                    "showtimes": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ShowtimeRevenue"
+                      }
+                    },
+                    "daily": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Daily"
+                      }
+                    }
+                  },
+                  "type": "object"
                 }
               }
             }

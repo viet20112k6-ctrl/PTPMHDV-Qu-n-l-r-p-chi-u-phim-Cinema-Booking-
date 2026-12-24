@@ -1,5 +1,6 @@
-param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice,[switch]$IncludeTickets,[switch]$IncludeCheckin,[switch]$IncludeNotifications,[switch]$IncludeRefunds,[switch]$IncludeExchange,[switch]$ExchangeExpiryTest,[switch]$IncludeReport)
+param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice,[switch]$IncludeTickets,[switch]$IncludeCheckin,[switch]$IncludeNotifications,[switch]$IncludeRefunds,[switch]$IncludeExchange,[switch]$ExchangeExpiryTest,[switch]$IncludeReport,[switch]$IncludeExport)
 $ErrorActionPreference='Stop'
+if($IncludeExport){$IncludeReport=$true}
 if($IncludeReport){$IncludeExchange=$true;if($RealDatabase){throw "Kiểm thử báo cáo lượt này dùng bridge bộ nhớ."}}
 if($ExchangeExpiryTest){if($RealDatabase){throw "Thử hết hạn đổi vé chỉ dùng bộ nhớ."};$IncludeTickets=$true;$ShortHoldTest=$true}
 if($IncludeExchange){$IncludeRefunds=$true}
@@ -636,6 +637,24 @@ try{
   $script:passed++;Write-Host "PASS revenue reconciliation gross=$gross refunded=$refunded adjustment=$adjustment net=$($gross-$refunded+$adjustment) tickets=$tickets"
   $empty=Call GET '/api/v1/reports/revenue/daily?from=2000-01-01T00%3A00%3A00Z&to=2000-01-02T00%3A00%3A00Z' 200 $null $admin.accessToken
   if($empty){throw 'Khoảng không có dữ liệu vẫn trả doanh thu.'}
+ }
+ if($IncludeExport){
+  $summary=Call GET '/api/v1/reports/revenue/summary' 200 $null $admin.accessToken
+  if(($summary.movies|Measure-Object net -Sum).Sum -ne ($gross-$refunded+$adjustment)){throw 'Dashboard summary sai doanh thu.'}
+  $deny=Invoke-WebRequest "$gateway/api/v1/reports/revenue/export" -Headers @{Authorization="Bearer $($s.accessToken)"} -SkipHttpErrorCheck;if($deny.StatusCode -ne 403){throw 'Không chặn xuất báo cáo của khách.'};$script:passed++
+  $xlsx=Invoke-WebRequest "$gateway/api/v1/reports/revenue/export" -Headers @{Authorization="Bearer $($admin.accessToken)"} -SkipHttpErrorCheck
+  if($xlsx.StatusCode -ne 200 -or $xlsx.Headers['Content-Type'] -notmatch 'spreadsheetml.sheet'){throw 'Không nhận được Excel.'}
+  $ms=[IO.MemoryStream]::new($xlsx.RawContentStream.ToArray());$zip=[IO.Compression.ZipArchive]::new($ms)
+  try{
+   function XRead($name){$entry=$zip.GetEntry($name);if(!$entry){throw "Missing $name"};$reader=[IO.StreamReader]::new($entry.Open());try{[xml]$reader.ReadToEnd()}finally{$reader.Dispose()}}
+   $wb=XRead 'xl/workbook.xml';if(@($wb.workbook.sheets.sheet).Count -ne 3){throw 'Excel phải có 3 sheet.'}
+   $a=XRead 'xl/worksheets/sheet1.xml';$net=[decimal]0
+   foreach($row in @($a.worksheet.sheetData.row)|Where-Object {[int]$_.r -gt 1}){$cell=$row.c|Where-Object r -match '^F\d+$';if($cell.t -eq 's' -or !$cell.v){throw 'Tiền thuần xuất sai kiểu ô.'};$net+=[decimal]$cell.v}
+   if($net -ne ($gross-$refunded+$adjustment)){throw "Excel net $net không khớp API."}
+   $file=Join-Path $root '.local-backup\sprint-8.2\bao-cao-doanh-thu-test.xlsx';[IO.File]::WriteAllBytes($file,$xlsx.RawContentStream.ToArray())
+   $script:passed++;Write-Host 'PASS workbook 3 worksheets, numeric net reconciles'
+  }finally{$zip.Dispose();$ms.Dispose()}
+  Call GET '/report.js' 200|Out-Null
  }
  Write-Host "PASSED $passed HTTP checks. Storage: $(if($RealDatabase){'isolated PostgreSQL'}else{'test memory only'})."
 }finally{
