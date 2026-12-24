@@ -91,6 +91,7 @@ try{
  $procs+=Start-App 'RapChieuPhim' 'RapChieuPhim.dll' $front
  $procs+=Start-App 'Gateway' 'Gateway.dll' $gateway
  Wait-Ready "$auth/health";Wait-Ready "$front/health";Wait-Ready "$gateway/gateway-health"
+ $open=Call GET "/openapi/v1.json" 200 $null $null $auth; if(!$open.paths."/api/v1/auth/login"){throw "OpenAPI thiếu endpoint đăng nhập."};Call GET "/swagger/index.html" 200 $null $null $auth|Out-Null
  $customer=@{email="customer-$tag@example.test";fullName='Khách thử';password=[Guid]::NewGuid().ToString('N');role='ADMIN'}
  $s=Call POST '/api/v1/auth/register' 201 $customer
  if($s.user.role -ne 'CUSTOMER'){throw 'Tự cấp vai trò trái phép.'}

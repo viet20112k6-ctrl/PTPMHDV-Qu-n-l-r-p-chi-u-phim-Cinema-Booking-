@@ -3,6 +3,7 @@ x-service-env: &service-env
   Telemetry__Enabled: ${TELEMETRY_ENABLED:-false}
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
   Service__RequireDatabase: "true"
+  ApiDocs__Enabled: ${API_DOCS_ENABLED:-false}
   Redis__Connection: redis:6379
   Kafka__BootstrapServers: kafka:9092
   Secrets__Jwt: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}

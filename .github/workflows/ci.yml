@@ -1,0 +1,66 @@
+name: Cinema Booking CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    name: Build và kiểm thử bộ nhớ
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build RapChieuPhim/RapChieuPhim.slnx --nologo
+      - run: dotnet run --project tests/RefundPolicyChecks
+      - run: dotnet run --project tests/ResilienceChecks
+      - shell: pwsh
+        run: ./tests/test-auth.ps1 -IncludeExport -IncludeNotifications
+      - shell: pwsh
+        run: ./tests/test-auth.ps1 -SagaExpiryTest
+      - shell: pwsh
+        run: ./tests/test-auth.ps1 -ExchangeExpiryTest
+      - shell: pwsh
+        run: ./tests/test-auth.ps1 -RateTest
+      - shell: pwsh
+        run: ./tests/test-auth.ps1 -SeedTest
+  infrastructure:
+    name: Tích hợp PostgreSQL Redis Kafka
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build RapChieuPhim/RapChieuPhim.slnx --nologo
+      - run: docker info
+      - run: dotnet run --project tests/InfrastructureChecks -- .
+      - name: Đếm log lỗi dịch vụ (không đăng nội dung)
+        if: failure()
+        shell: bash
+        run: |
+          for log in tests/test-*.stderr.log; do
+            if [ -f "$log" ]; then echo "$log"; wc -l "$log"; fi
+          done
+  package:
+    name: Đóng gói Docker và kiểm tra cấu hình
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      POSTGRES_PASSWORD: local-ci-only-demo-not-a-real-secret
+      JWT_SIGNING_KEY: local-ci-only-demo-not-a-real-secret-long
+      PAYMENT_CALLBACK_KEY: local-ci-only-demo-not-a-real-secret-long
+      SERVICE_INTERNAL_KEY: local-ci-only-demo-not-a-real-secret-long
+      TICKET_QR_KEY: local-ci-only-demo-not-a-real-secret-long
+      GRAFANA_ADMIN_PASSWORD: local-ci-only-demo
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --profile monitoring config --quiet
+      - run: docker compose build auth gateway frontend

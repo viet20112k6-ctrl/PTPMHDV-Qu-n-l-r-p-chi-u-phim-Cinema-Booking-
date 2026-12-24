@@ -30,7 +30,10 @@ app.Use(async (ctx,next)=>{
  catch(BusinessException e) when(!ctx.Response.HasStarted){ctx.Response.StatusCode=e.Status;await ctx.Response.WriteAsJsonAsync(new {status=e.Status,code=e.Code,title=e.Message,traceId=ctx.TraceIdentifier});}
 });
 app.MapGet("/health",async(ServiceHealthCheck check,CancellationToken ct)=>{var health=await check.GetAsync(service,requireDb,ct);return Results.Json(health,statusCode:health.Status=="DOWN"?503:200);});
-app.MapOpenApi();
+if(app.Environment.IsDevelopment() || builder.Configuration.GetValue("ApiDocs:Enabled",false)){
+ app.MapOpenApi();
+ app.UseSwaggerUI(o=>{o.SwaggerEndpoint("/openapi/v1.json",$"Cinema Booking - {service}");o.DocumentTitle=$"Tài liệu API - {service}";});
+}
 if(service=="auth")await AuthEndpoints.Map(app);
 if(service=="movie")MovieEndpoints.Map(app);
 if(service=="cinema")CinemaEndpoints.Map(app);
