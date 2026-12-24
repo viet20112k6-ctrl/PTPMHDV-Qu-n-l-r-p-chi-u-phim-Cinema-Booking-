@@ -103,6 +103,8 @@ services:
     environment:
       <<: *service-env
       Service__Name: payment
+      Services__Booking: http://booking:8080/
+      Secrets__PaymentCallback: ${PAYMENT_CALLBACK_KEY:-}
       ConnectionStrings__ServiceDb: Host=postgres;Database=csdl_thanh_toan;Username=cinema;Password=${POSTGRES_PASSWORD}
     ports: ["127.0.0.1:5106:8080"]
   ticket:
