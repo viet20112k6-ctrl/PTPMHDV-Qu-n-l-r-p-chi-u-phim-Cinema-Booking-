@@ -3,7 +3,7 @@
   "info": {
     "title": "Cinema Booking auth-service",
     "version": "1.0.0",
-    "description": "Design contract Sprint 1, not proof of implementation."
+    "description": "Triển khai xác thực mục 3.1; PostgreSQL cần kiểm thử tích hợp riêng."
   },
   "servers": [
     {
@@ -310,6 +310,39 @@
             }
           }
         }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "x-required-role": "AUTHENTICATED",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Refresh"
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Đăng xuất, thu hồi refresh token",
+        "responses": {
+          "204": {
+            "description": "Đã thu hồi token"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "operationId": "post__auth_logout",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     }
   },
