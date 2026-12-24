@@ -4,3 +4,5 @@ public sealed record PaymentAccount(Payment Payment,Guid UserId,string Idempoten
 public sealed record PaymentInput(Guid ReservationId,string? Method);
 public sealed record MockResult(bool Success);
 public sealed record PaymentCallback(Guid PaymentId,string? CallbackId,bool Success,string? Signature);
+public sealed record Invoice(Guid Id,Guid ReservationId,Guid PaymentId,decimal Total,DateTimeOffset IssuedAt);
+public sealed record ConfirmedBooking(Guid ReservationId,Guid UserId,Guid ShowtimeId,BookingItem[] Items,decimal Total,Guid PaymentId);

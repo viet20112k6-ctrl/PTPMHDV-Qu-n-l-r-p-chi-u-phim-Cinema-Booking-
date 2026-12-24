@@ -30,7 +30,8 @@
         "ticket.checked_in",
         "ticket.cancelled",
         "booking.cancelled",
-        "booking.payment_rejected"
+        "booking.payment_rejected",
+        "invoice.issued"
       ]
     },
     "version": {

@@ -5,7 +5,8 @@ Topic: `cinema.events.v1` (partition key = aggregateId). Envelope theo event-env
 | showtime.created | showtime | booking/report | showtimeId,movieId,auditoriumId,startsAt,endsAt |
 | booking.held/expired/cancelled | booking | realtime | reservationId,showtimeId,seatIds,status,expiresAt |
 | payment.succeeded/failed | payment | booking | paymentId,reservationId,amount,status |
-| booking.confirmed | booking | ticket/report | reservationId,userId,showtimeId,items,total |
+| booking.confirmed | booking | payment/ticket/report | reservationId,userId,showtimeId,items,total |
+| invoice.issued | payment | report | invoiceId,reservationId,paymentId,userId,total |
 | ticket.issued | ticket | notification | ticketId,reservationId,seatLabel,showtimeId,userId |
 | booking.refund_requested | booking | payment | reservationId,refundId,amount |
 | booking.payment_rejected | booking | payment | paymentId,reservationId,amount,reason |

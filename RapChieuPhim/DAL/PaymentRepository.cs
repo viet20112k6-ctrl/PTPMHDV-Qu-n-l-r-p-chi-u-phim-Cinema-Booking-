@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace DAL;
 public interface IPaymentRepository{
  Task<PaymentAccount?> Find(Guid id);Task<PaymentAccount?> ByKey(Guid user,string key);
- Task<PaymentAccount> Create(PaymentAccount account);Task<PaymentAccount> Complete(Guid id,string provider,string callback,bool success);Task HandleCompensation(EventEnvelope e);
+ Task<PaymentAccount> Create(PaymentAccount account);Task<PaymentAccount> Complete(Guid id,string provider,string callback,bool success);Task HandleCompensation(EventEnvelope e);Task HandleConfirmed(EventEnvelope e);Task<Invoice?> InvoiceById(Guid user,Guid id);Task<Invoice?> InvoiceByReservation(Guid user,Guid booking);
 }
 public sealed class PaymentRepository(PostgresDatabase db):IPaymentRepository{
  const string Fields="ma AS Id,ma_don_dat_ve AS ReservationId,so_tien AS Amount,phuong_thuc AS Method,trang_thai AS Status,ma_nguoi_dung AS UserId,khoa_chong_xu_ly_lap AS IdempotencyKey,het_han_luc AS ExpiresAt";
@@ -38,13 +38,36 @@ public sealed class PaymentRepository(PostgresDatabase db):IPaymentRepository{
   var p=SagaEvents.Compensation(e);await using var c=await Open();await using var tx=await c.BeginTransactionAsync();
   if(!await SagaOutbox.ClaimInbox(c,tx,e.EventId)){await tx.CommitAsync();return;}
   var row=await c.QuerySingleOrDefaultAsync<Row>($"SELECT {Fields} FROM thanh_toan WHERE ma=@PaymentId FOR UPDATE",p,tx)??throw Missing();
-  var a=row.ToAccount();if(a.Payment.ReservationId!=p.ReservationId||a.Payment.Amount!=p.Amount||a.Payment.Method!="MOCK")throw Conflict();
-  if(a.Payment.Status=="SUCCESS"){
+  var a=row.ToAccount();if(a.Payment.ReservationId!=p.ReservationId||a.Payment.Amount!=p.Amount||a.Payment.Method is not ("MOCK" or "CASH"))throw Conflict();
+  if(a.Payment.Status=="SUCCESS"&&a.Payment.Method=="CASH"){await c.ExecuteAsync("UPDATE thanh_toan SET trang_thai='REFUND_PENDING' WHERE ma=@PaymentId",p,tx);}
+  else if(a.Payment.Status=="SUCCESS"){
    await c.ExecuteAsync("UPDATE thanh_toan SET trang_thai='REFUNDED',hoan_tat_luc=now() WHERE ma=@PaymentId",p,tx);
    await SagaOutbox.Write(c,tx,SagaEvents.Create("payment.refunded",p.PaymentId,p.ReservationId,new{p.PaymentId,p.ReservationId,p.Amount,refundId=e.EventId,reason=p.Reason}));
-  }else if(a.Payment.Status!="REFUNDED")throw Conflict();
+  }else if(a.Payment.Status is not ("REFUNDED" or "REFUND_PENDING"))throw Conflict();
   await tx.CommitAsync();
  }
+ record InvoiceRow(Guid Id,Guid ReservationId,Guid PaymentId,decimal Total,DateTime IssuedAt){public Invoice ToInvoice()=>new(Id,ReservationId,PaymentId,Total,new DateTimeOffset(DateTime.SpecifyKind(IssuedAt,DateTimeKind.Utc)));}
+ internal static ConfirmedBooking Confirmed(EventEnvelope e){
+  if(e.Type!="booking.confirmed"||e.Version!=1||e.EventId==Guid.Empty)throw new BusinessException(400,"INVALID_EVENT","Sự kiện xác nhận đơn không hợp lệ.");
+  var b=e.Payload.Deserialize<ConfirmedBooking>(SagaEvents.Json)??throw new BusinessException(400,"INVALID_EVENT","Thiếu thông tin đơn.");
+  if(b.ReservationId!=e.AggregateId||b.ReservationId!=e.CorrelationId||b.PaymentId==Guid.Empty||b.UserId==Guid.Empty||b.Total<0)throw new BusinessException(400,"INVALID_EVENT","Thông tin hóa đơn không hợp lệ.");return b;
+ }
+ public async Task HandleConfirmed(EventEnvelope e){
+  var b=Confirmed(e);await using var c=await Open();await using var tx=await c.BeginTransactionAsync();
+  if(!await SagaOutbox.ClaimInbox(c,tx,e.EventId)){await tx.CommitAsync();return;}
+  var p=await c.QuerySingleOrDefaultAsync<Row>($"SELECT {Fields} FROM thanh_toan WHERE ma=@PaymentId FOR UPDATE",b,tx)??throw Missing();
+  var account=p.ToAccount();if(account.UserId!=b.UserId||account.Payment.ReservationId!=b.ReservationId||account.Payment.Amount!=b.Total||account.Payment.Status!="SUCCESS")throw Conflict();
+  var invoice=await c.QuerySingleOrDefaultAsync<Guid?>("INSERT INTO hoa_don(ma_don_dat_ve,ma_thanh_toan,tong_tien) VALUES(@ReservationId,@PaymentId,@Total) ON CONFLICT(ma_don_dat_ve) DO NOTHING RETURNING ma",b,tx);
+  if(invoice.HasValue)await SagaOutbox.Write(c,tx,SagaEvents.Create("invoice.issued",invoice.Value,b.ReservationId,new{invoiceId=invoice.Value,b.ReservationId,b.PaymentId,b.UserId,b.Total}));
+  await tx.CommitAsync();
+ }
+ async Task<Invoice?> InvoiceQuery(Guid user,Guid id,bool byBooking){
+  await using var c=await Open();string filter=byBooking?"h.ma_don_dat_ve=@id":"h.ma=@id";
+  var row=await c.QuerySingleOrDefaultAsync<InvoiceRow>("SELECT h.ma AS Id,h.ma_don_dat_ve AS ReservationId,h.ma_thanh_toan AS PaymentId,h.tong_tien AS Total,h.phat_hanh_luc AS IssuedAt FROM hoa_don h JOIN thanh_toan t ON t.ma=h.ma_thanh_toan WHERE t.ma_nguoi_dung=@user AND "+filter,new{user,id});
+  return row?.ToInvoice();
+ }
+ public Task<Invoice?> InvoiceById(Guid user,Guid id)=>InvoiceQuery(user,id,false);
+ public Task<Invoice?> InvoiceByReservation(Guid user,Guid booking)=>InvoiceQuery(user,booking,true);
  internal static BusinessException Missing()=>new(404,"PAYMENT_NOT_FOUND","Không tìm thấy thanh toán.");
  internal static BusinessException ActivePayment()=>new(409,"PAYMENT_EXISTS","Đơn đã có giao dịch chờ hoặc thành công.");
  internal static BusinessException Conflict()=>new(409,"PAYMENT_CONFLICT","Dữ liệu callback hoặc kết quả đã xử lý không khớp.");
@@ -52,10 +75,13 @@ public sealed class PaymentRepository(PostgresDatabase db):IPaymentRepository{
  internal static void VerifyResult(PaymentAccount a,bool success){if((a.Payment.Status=="SUCCESS"&&!success)||(a.Payment.Status=="FAILED"&&success))throw Conflict();}
 }
 public sealed class TestPaymentRepository(TestEventBuffer events):IPaymentRepository{
- readonly object sync=new();readonly Dictionary<Guid,PaymentAccount> payments=new();readonly Dictionary<(Guid,string),Guid> keys=new();readonly Dictionary<(string,string),Guid> callbacks=new();readonly HashSet<Guid> inbox=[];
+ readonly object sync=new();readonly Dictionary<Guid,PaymentAccount> payments=new();readonly Dictionary<(Guid,string),Guid> keys=new();readonly Dictionary<(string,string),Guid> callbacks=new();readonly HashSet<Guid> inbox=[];readonly Dictionary<Guid,Invoice> invoices=new();
  public Task<PaymentAccount?> Find(Guid id){lock(sync)return Task.FromResult(payments.GetValueOrDefault(id));}
  public Task<PaymentAccount?> ByKey(Guid user,string key){lock(sync)return Task.FromResult(keys.TryGetValue((user,key),out var id)?payments[id]:null);}
  public Task<PaymentAccount> Create(PaymentAccount a){lock(sync){if(keys.TryGetValue((a.UserId,a.IdempotencyKey),out var id)){var old=payments[id];PaymentRepository.VerifySame(old,a);return Task.FromResult(old);}if(payments.Values.Any(x=>x.Payment.ReservationId==a.Payment.ReservationId&&x.Payment.Status is "PENDING" or "SUCCESS"))throw PaymentRepository.ActivePayment();payments.Add(a.Payment.Id,a);keys.Add((a.UserId,a.IdempotencyKey),a.Payment.Id);return Task.FromResult(a);}}
  public Task<PaymentAccount> Complete(Guid id,string provider,string callback,bool success){lock(sync){if(!payments.TryGetValue(id,out var a))throw PaymentRepository.Missing();if(callbacks.TryGetValue((provider,callback),out var other)&&other!=id)throw PaymentRepository.Conflict();if(a.Payment.Status!="PENDING"){PaymentRepository.VerifyResult(a,success);callbacks[(provider,callback)]=id;return Task.FromResult(a);}var status=a.ExpiresAt<=DateTimeOffset.UtcNow?"EXPIRED":success?"SUCCESS":"FAILED";a=a with{Payment=a.Payment with{Status=status}};callbacks[(provider,callback)]=id;payments[id]=a;events.Add(SagaEvents.Create(status=="SUCCESS"?"payment.succeeded":"payment.failed",id,a.Payment.ReservationId,new PaymentResultEvent(id,a.Payment.ReservationId,a.Payment.Amount,status)));return Task.FromResult(a);}}
- public Task HandleCompensation(EventEnvelope e){var p=SagaEvents.Compensation(e);lock(sync){if(inbox.Contains(e.EventId))return Task.CompletedTask;if(!payments.TryGetValue(p.PaymentId,out var a))throw PaymentRepository.Missing();if(a.Payment.ReservationId!=p.ReservationId||a.Payment.Amount!=p.Amount||a.Payment.Method!="MOCK")throw PaymentRepository.Conflict();if(a.Payment.Status=="SUCCESS"){payments[p.PaymentId]=a with{Payment=a.Payment with{Status="REFUNDED"}};events.Add(SagaEvents.Create("payment.refunded",p.PaymentId,p.ReservationId,new{p.PaymentId,p.ReservationId,p.Amount,refundId=e.EventId,reason=p.Reason}));}else if(a.Payment.Status!="REFUNDED")throw PaymentRepository.Conflict();inbox.Add(e.EventId);return Task.CompletedTask;}}
+ public Task HandleCompensation(EventEnvelope e){var p=SagaEvents.Compensation(e);lock(sync){if(inbox.Contains(e.EventId))return Task.CompletedTask;if(!payments.TryGetValue(p.PaymentId,out var a))throw PaymentRepository.Missing();if(a.Payment.ReservationId!=p.ReservationId||a.Payment.Amount!=p.Amount||a.Payment.Method is not ("MOCK" or "CASH"))throw PaymentRepository.Conflict();if(a.Payment.Status=="SUCCESS"&&a.Payment.Method=="CASH"){payments[p.PaymentId]=a with{Payment=a.Payment with{Status="REFUND_PENDING"}};}else if(a.Payment.Status=="SUCCESS"){payments[p.PaymentId]=a with{Payment=a.Payment with{Status="REFUNDED"}};events.Add(SagaEvents.Create("payment.refunded",p.PaymentId,p.ReservationId,new{p.PaymentId,p.ReservationId,p.Amount,refundId=e.EventId,reason=p.Reason}));}else if(a.Payment.Status is not ("REFUNDED" or "REFUND_PENDING"))throw PaymentRepository.Conflict();inbox.Add(e.EventId);return Task.CompletedTask;}}
+ public Task HandleConfirmed(EventEnvelope e){var b=PaymentRepository.Confirmed(e);lock(sync){if(inbox.Contains(e.EventId))return Task.CompletedTask;if(!payments.TryGetValue(b.PaymentId,out var a)||a.UserId!=b.UserId||a.Payment.ReservationId!=b.ReservationId||a.Payment.Amount!=b.Total||a.Payment.Status!="SUCCESS")throw PaymentRepository.Conflict();if(!invoices.ContainsKey(b.ReservationId)){var i=new Invoice(Guid.NewGuid(),b.ReservationId,b.PaymentId,b.Total,DateTimeOffset.UtcNow);invoices.Add(b.ReservationId,i);events.Add(SagaEvents.Create("invoice.issued",i.Id,i.ReservationId,new{invoiceId=i.Id,i.ReservationId,i.PaymentId,b.UserId,i.Total}));}inbox.Add(e.EventId);return Task.CompletedTask;}}
+ public Task<Invoice?> InvoiceById(Guid user,Guid id){lock(sync)return Task.FromResult(invoices.Values.FirstOrDefault(i=>i.Id==id&&payments[i.PaymentId].UserId==user));}
+ public Task<Invoice?> InvoiceByReservation(Guid user,Guid booking){lock(sync)return Task.FromResult(invoices.TryGetValue(booking,out var i)&&payments[i.PaymentId].UserId==user?i:null);}
 }

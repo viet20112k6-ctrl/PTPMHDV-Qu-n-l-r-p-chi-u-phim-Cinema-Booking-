@@ -794,6 +794,13 @@
                 "type": "null"
               }
             ]
+          },
+          "channel": {
+            "enum": [
+              "ONLINE",
+              "COUNTER"
+            ],
+            "type": "string"
           }
         },
         "required": [

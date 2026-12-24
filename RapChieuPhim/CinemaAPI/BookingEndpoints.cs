@@ -58,7 +58,7 @@ public sealed class BookingEndpoints(IBookingRepository repo,ISeatLocks locks,Bo
    var selected=d.Seats.Where(s=>ids.Contains(s.Id)).ToArray();if(selected.Length!=ids.Length)throw Invalid();
    foreach(var s in selected.Where(s=>s.SeatType=="COUPLE"))if(s.PairId is null||selected.Count(x=>x.PairId==s.PairId)!=2)throw new BusinessException(400,"COUPLE_REQUIRED","Cần giữ đủ cặp ghế đôi.");
    var items=selected.Select(s=>new BookingItem(Guid.NewGuid(),s.Id,s.Label,d.Prices[s.Id])).ToArray();
-   var result=await repo.Hold(new Reservation(id,user,d.Show.Id,"HELD",items.Sum(x=>x.LockedPrice),expiry,0,items),channel,key,hash);
+   var result=await repo.Hold(new Reservation(id,user,d.Show.Id,"HELD",items.Sum(x=>x.LockedPrice),expiry,0,items,Channel:channel),channel,key,hash);
    if(result.Id!=id)await locks.Release(d.Show.Id,id,ids);return result;
   }catch{await locks.Release(input.ShowtimeId,id,ids);throw;}
  }
