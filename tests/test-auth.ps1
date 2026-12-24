@@ -1,5 +1,6 @@
-param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice,[switch]$IncludeTickets)
+param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice,[switch]$IncludeTickets,[switch]$IncludeCheckin)
 $ErrorActionPreference='Stop'
+if($IncludeCheckin){$IncludeTickets=$true}
 if($IncludeTickets){$IncludeInvoice=$true}
 if($IncludeInvoice){$IncludeSaga=$true}
 if($SagaExpiryTest){if($RealDatabase){throw "Kiểm thử Saga hết hạn chỉ dùng kho thử bộ nhớ."};$IncludeSaga=$true;$ShortHoldTest=$true}
@@ -442,6 +443,40 @@ try{
   $cashTickets=Call GET "/api/v1/tickets/by-reservation/$($counterHold.id)" 200 $null $counter.accessToken
   if($cashTickets.Count -ne 1){throw 'Không phát vé quầy.'}
   Call GET '/ticket.js' 200|Out-Null
+ }
+ if($IncludeCheckin){
+  $far=$rows[0];$input=@{qrToken=$far.qrToken}
+  Call POST '/api/v1/checkin' 401 $input|Out-Null
+  Call POST '/api/v1/checkin' 403 $input $s.accessToken|Out-Null
+  Call POST '/api/v1/checkin' 403 $input $worker.accessToken|Out-Null
+  Call POST '/api/v1/checkin' 409 $input $counter.accessToken|Out-Null
+  $tampered=$far.qrToken.Substring(0,$far.qrToken.Length-1)+$(if($far.qrToken.EndsWith('0')){'1'}else{'0'})
+  Call POST '/api/v1/checkin' 400 @{qrToken=$tampered} $counter.accessToken|Out-Null
+  $near=Call POST '/api/v1/showtimes' 200 @{movieId=$film.id;auditoriumId=$room.id;startsAt=[DateTimeOffset]::UtcNow.AddMinutes(28).ToString('o');basePrice=80000;format=$updated.format} $admin.accessToken
+  $h=Call POST '/api/v1/bookings/hold' 200 @{showtimeId=$near.id;seatIds=@($standard[0].seatId);channel='ONLINE'} $s.accessToken $gateway 'checkin-hold'
+  $p=Call POST '/api/v1/payments' 200 @{reservationId=$h.id;method='MOCK'} $s.accessToken $gateway 'checkin-pay'
+  $p=Call POST "/api/v1/payments/$($p.id)/mock-complete" 200 @{success=$true} $s.accessToken
+  if(!$RealDatabase){$event=@(Events $payment 'payment.succeeded' $h.id);Deliver $booking $event[0];$event=@(Events $booking 'booking.confirmed' $h.id);Deliver $ticket $event[0]}
+  Wait-Order $h.id $s.accessToken 'CONFIRMED'
+  $t=(Call GET "/api/v1/tickets/by-reservation/$($h.id)" 200 $null $s.accessToken)[0]
+  $payload=ConvertTo-Json -Compress @{qrToken=$t.qrToken}
+  $client=[Net.Http.HttpClient]::new()
+  try{
+   $reqs=@();$tasks=@()
+   foreach($token in @($counter.accessToken,$admin.accessToken)){
+    $req=[Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Post,"$gateway/api/v1/checkin");$req.Headers.Authorization=[Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer',$token);$req.Content=[Net.Http.StringContent]::new($payload,[Text.Encoding]::UTF8,'application/json');$reqs+=$req;$tasks+=$client.SendAsync($req)
+   }
+   $results=@($tasks|ForEach-Object {$_.GetAwaiter().GetResult()})
+   if(@($results|Where-Object StatusCode -eq 'OK').Count -ne 1 -or @($results|Where-Object StatusCode -eq 'Conflict').Count -ne 1){throw 'Hai lượt soát đồng thời không cho đúng 1 lần thành công.'}
+   $script:passed++;Write-Host 'PASS concurrent check-in: exactly one success'
+  }finally{foreach($r in $reqs){$r.Dispose()};$client.Dispose()}
+  Call POST '/api/v1/checkin' 409 @{qrToken=$t.qrToken} $counter.accessToken|Out-Null
+  $after=Call GET "/api/v1/tickets/$($t.id)" 200 $null $s.accessToken;if($after.status -ne 'CHECKED_IN' -or !$after.checkedInAt){throw 'Chưa ghi thời điểm soát.'}
+  if(!$RealDatabase -and @(Events $ticket 'ticket.checked_in' $h.id).Count -ne 1){throw 'Outbox check-in bị lặp.'}
+  $earlyRoom=Call POST '/api/v1/auditoriums' 200 @{cinemaId=$c.id;templateId=$template.id;name="Phòng cutoff $tag";format='2D'} $admin.accessToken
+  $earlySeat=(Call GET "/api/v1/auditoriums/$($earlyRoom.id)/seats" 200|Where-Object seatType -eq 'STANDARD'|Select-Object -First 1)
+  $cutoff=Call POST '/api/v1/showtimes' 200 @{movieId=$film.id;auditoriumId=$earlyRoom.id;startsAt=[DateTimeOffset]::UtcNow.AddMinutes(20).ToString('o');basePrice=80000;format='2D'} $admin.accessToken
+  Call POST '/api/v1/bookings/hold' 409 @{showtimeId=$cutoff.id;seatIds=@($earlySeat.id);channel='ONLINE'} $s.accessToken $gateway 'online-cutoff'|Out-Null
  }
  Write-Host "PASSED $passed HTTP checks. Storage: $(if($RealDatabase){'isolated PostgreSQL'}else{'test memory only'})."
 }finally{
