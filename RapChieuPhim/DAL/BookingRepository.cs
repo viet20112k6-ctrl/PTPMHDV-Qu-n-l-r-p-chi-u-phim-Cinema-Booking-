@@ -4,7 +4,7 @@ using Model;
 using Npgsql;
 namespace DAL;
 public interface IBookingRepository {
- Task Expire();Task<IReadOnlyList<ActiveSeat>> Active(Guid show);
+ Task<int> Expire();Task<IReadOnlyList<ActiveSeat>> Active(Guid show);
  Task<Reservation?> Idempotent(Guid user,string key,string hash);
  Task<Reservation> Hold(Reservation reservation,string channel,string key,string hash);
  Task<IReadOnlyList<Reservation>> List(Guid user);Task<Reservation?> Find(Guid user,Guid id);
@@ -21,11 +21,16 @@ public sealed class BookingRepository(PostgresDatabase db):IBookingRepository {
   var items=(await c.QueryAsync<BookingItem>("SELECT ma AS Id,ma_ghe AS SeatId,ky_hieu AS Label,gia_da_chot AS LockedPrice FROM chi_tiet_dat_ve WHERE ma_don_dat_ve=@Id ORDER BY ky_hieu",row,tx)).ToArray();
   return row.ToReservation(items);
  }
- public async Task Expire(){
+ public async Task<int> Expire(){
   await using var c=await Open();await using var tx=await c.BeginTransactionAsync();
-  await c.ExecuteAsync("UPDATE don_dat_ve SET trang_thai='EXPIRED',phien_ban=phien_ban+1 WHERE trang_thai='HELD' AND het_han_luc<=now()",transaction:tx);
-  await c.ExecuteAsync("DELETE FROM giu_ghe_hieu_luc g USING don_dat_ve d WHERE g.ma_don_dat_ve=d.ma AND g.trang_thai='HELD' AND d.trang_thai='EXPIRED'",transaction:tx);
-  await tx.CommitAsync();
+  var expired=(await c.QueryAsync<Row>($"UPDATE don_dat_ve SET trang_thai='EXPIRED',phien_ban=phien_ban+1 WHERE trang_thai='HELD' AND het_han_luc<=now() RETURNING {Fields}",transaction:tx)).ToArray();
+  foreach(var row in expired){
+   var r=await Read(c,row,tx);
+   await c.ExecuteAsync("DELETE FROM giu_ghe_hieu_luc WHERE ma_don_dat_ve=@Id AND trang_thai='HELD'",new{r.Id},tx);
+   var payload=JsonSerializer.Serialize(new{reservationId=r.Id,showtimeId=r.ShowtimeId,seatIds=r.Items.Select(i=>i.SeatId),status=r.Status,expiresAt=r.ExpiresAt});
+   await c.ExecuteAsync("INSERT INTO su_kien_cho_gui(ma_su_kien,ma_doi_tuong,loai_su_kien,phien_ban,noi_dung,ma_tuong_quan) VALUES(@eventId,@Id,'booking.expired',@version,CAST(@payload AS jsonb),@Id)",new{eventId=Guid.NewGuid(),r.Id,version=r.Version+1,payload},tx);
+  }
+  await tx.CommitAsync();return expired.Length;
  }
  public async Task<IReadOnlyList<ActiveSeat>> Active(Guid show){await using var c=await Open();return (await c.QueryAsync<ActiveSeat>("SELECT ma_ghe AS SeatId,trang_thai AS Status FROM giu_ghe_hieu_luc WHERE ma_suat_chieu=@show",new{show})).AsList();}
  public async Task<Reservation?> Idempotent(Guid user,string key,string hash){
@@ -48,10 +53,12 @@ public sealed class BookingRepository(PostgresDatabase db):IBookingRepository {
  public async Task<Reservation?> Find(Guid user,Guid id){await using var c=await Open();var row=await c.QuerySingleOrDefaultAsync<Row>($"SELECT {Fields} FROM don_dat_ve WHERE ma=@id AND ma_nguoi_dung=@user",new{user,id});return row is null?null:await Read(c,row);}
  public async Task<Reservation> Cancel(Guid user,Guid id){
   await using var c=await Open();await using var tx=await c.BeginTransactionAsync();
-  var row=await c.QuerySingleOrDefaultAsync<Row>($"SELECT {Fields} FROM don_dat_ve WHERE ma=@id AND ma_nguoi_dung=@user FOR UPDATE",new{id,user},tx)??throw Missing();
+  var row=await c.QuerySingleOrDefaultAsync<Row>($"SELECT {Fields} FROM don_dat_ve WHERE ma=@id AND ma_nguoi_dung=@user",new{id,user},tx)??throw Missing();
   if(row.Status=="CANCELLED"||row.Status=="EXPIRED"){var old=await Read(c,row,tx);await tx.CommitAsync();return old;}
   if(row.Status!="HELD")throw new BusinessException(409,"CANNOT_CANCEL","Chỉ hủy đơn đang giữ ghế.");
-  row=await c.QuerySingleAsync<Row>($"UPDATE don_dat_ve SET trang_thai='CANCELLED',phien_ban=phien_ban+1 WHERE ma=@id RETURNING {Fields}",new{id},tx);
+  var changed=await c.QuerySingleOrDefaultAsync<Row>($"UPDATE don_dat_ve SET trang_thai='CANCELLED',phien_ban=phien_ban+1 WHERE ma=@id AND ma_nguoi_dung=@user AND phien_ban=@Version AND trang_thai='HELD' AND het_han_luc>now() RETURNING {Fields}",new{id,user,row.Version},tx);
+  if(changed is null){var latest=await c.QuerySingleAsync<Row>($"SELECT {Fields} FROM don_dat_ve WHERE ma=@id AND ma_nguoi_dung=@user",new{id,user},tx);if(latest.Status is "CANCELLED" or "EXPIRED"){var same=await Read(c,latest,tx);await tx.CommitAsync();return same;}throw new BusinessException(409,"BOOKING_VERSION_CONFLICT","Đơn đã thay đổi hoặc hết hạn, vui lòng tải lại.");}
+  row=changed;
   await c.ExecuteAsync("DELETE FROM giu_ghe_hieu_luc WHERE ma_don_dat_ve=@id AND trang_thai='HELD'",new{id},tx);
   var result=await Read(c,row,tx);await tx.CommitAsync();return result;
  }
@@ -61,8 +68,8 @@ public sealed class BookingRepository(PostgresDatabase db):IBookingRepository {
 }
 public sealed class TestBookingRepository:IBookingRepository {
  readonly object sync=new();readonly Dictionary<Guid,(Reservation R,string Channel)> bookings=new();readonly Dictionary<(Guid,string),(string Hash,Guid Id)> idem=new();
- void ExpireLocked(){foreach(var p in bookings.ToArray())if(p.Value.R.Status=="HELD"&&p.Value.R.ExpiresAt<=DateTimeOffset.UtcNow)bookings[p.Key]=(p.Value.R with{Status="EXPIRED",Version=p.Value.R.Version+1},p.Value.Channel);}
- public Task Expire(){lock(sync)ExpireLocked();return Task.CompletedTask;}
+ int ExpireLocked(){int count=0;foreach(var p in bookings.ToArray())if(p.Value.R.Status=="HELD"&&p.Value.R.ExpiresAt<=DateTimeOffset.UtcNow){bookings[p.Key]=(p.Value.R with{Status="EXPIRED",Version=p.Value.R.Version+1},p.Value.Channel);count++;}return count;}
+ public Task<int> Expire(){lock(sync)return Task.FromResult(ExpireLocked());}
  public Task<IReadOnlyList<ActiveSeat>> Active(Guid show){lock(sync){ExpireLocked();return Task.FromResult<IReadOnlyList<ActiveSeat>>(bookings.Values.Where(b=>b.R.ShowtimeId==show&&b.R.Status=="HELD").SelectMany(b=>b.R.Items.Select(i=>new ActiveSeat(i.SeatId,"HELD"))).ToArray());}}
  Reservation? Existing(Guid user,string key,string hash){if(!idem.TryGetValue((user,key),out var k))return null;if(k.Hash!=hash)throw BookingRepository.ConflictingKey();return bookings[k.Id].R;}
  public Task<Reservation?> Idempotent(Guid user,string key,string hash){lock(sync){ExpireLocked();return Task.FromResult(Existing(user,key,hash));}}

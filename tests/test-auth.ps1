@@ -1,5 +1,6 @@
-param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking)
+param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest)
 $ErrorActionPreference='Stop'
+if($ShortHoldTest){if($RealDatabase){throw "Chế độ hết hạn ngắn chỉ dành cho bộ nhớ kiểm thử."};$IncludeBooking=$true}
 if($IncludeBooking){$IncludeShowtime=$true}
 if($IncludeShowtime){$IncludeCinema=$true;$IncludeMovies=$true}
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new()
@@ -50,7 +51,7 @@ try{
  if($IncludeMovies){$env:Service__Name="movie";$env:Movie__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:MovieTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $movie ".movie";Wait-Ready "$movie/health"}
  if($IncludeCinema){$env:Service__Name="cinema";$env:Cinema__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:CinemaTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $cinema ".cinema";Wait-Ready "$cinema/health"}
  if($IncludeShowtime){$env:Service__Name="showtime";$env:Showtime__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:ShowtimeTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $showtime ".showtime";Wait-Ready "$showtime/health"}
- if($IncludeBooking){$env:Service__Name="booking";$env:Booking__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:BookingTestConnectionString;$env:Redis__Connection=$env:BookingTestRedis};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $booking ".booking";Wait-Ready "$booking/health"}
+ if($IncludeBooking){$env:Service__Name="booking";$env:Booking__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};$env:Booking__TestHoldSeconds=if($ShortHoldTest){"3"}else{"600"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:BookingTestConnectionString;$env:Redis__Connection=$env:BookingTestRedis};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $booking ".booking";Wait-Ready "$booking/health"}
  $procs+=Start-App 'RapChieuPhim' 'RapChieuPhim.dll' $front
  $procs+=Start-App 'Gateway' 'Gateway.dll' $gateway
  Wait-Ready "$auth/health";Wait-Ready "$front/health";Wait-Ready "$gateway/gateway-health"
@@ -194,7 +195,7 @@ try{
   $bookable=Call POST '/api/v1/showtimes' 200 $i $admin.accessToken
   Call GET '/showtime.js' 200|Out-Null
  }
- if($IncludeBooking){
+ if($IncludeBooking -and !$ShortHoldTest){
   $path="/api/v1/showtimes/$($bookable.id)/seat-map"
   $seatMap=Call GET $path 200
   if($seatMap.Count -ne 8 -or ($seatMap|Where-Object status -ne 'AVAILABLE')){throw 'Sơ đồ ban đầu sai.'}
@@ -228,7 +229,38 @@ try{
   $pairInput=@{showtimeId=$bookable.id;seatIds=@($pair.seatId);channel='ONLINE'}
   $p2=Call POST '/api/v1/bookings/hold' 200 $pairInput $s.accessToken $gateway 'pair-hold';if($p2.items.Count -ne 2){throw 'Thiếu cặp ghế.'}
   Call DELETE "/api/v1/bookings/$($p2.id)/hold" 204 $null $s.accessToken|Out-Null
+  Call DELETE "/api/v1/bookings/$($other.id)/hold" 204 $null $admin.accessToken|Out-Null
+  $raceSeat=$standard[1].seatId
+  $payload=ConvertTo-Json -Compress @{showtimeId=$bookable.id;seatIds=@($raceSeat);channel='ONLINE'}
+  $client=[Net.Http.HttpClient]::new()
+  try{
+   $requests=@();$tasks=@()
+   foreach($token in @($s.accessToken,$admin.accessToken)){
+    $request=[Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Post,"$gateway/api/v1/bookings/hold")
+    $request.Headers.Authorization=[Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer',$token);$request.Headers.Add('Idempotency-Key',[Guid]::NewGuid().ToString())
+    $request.Content=[Net.Http.StringContent]::new($payload,[Text.Encoding]::UTF8,'application/json');$requests+=$request;$tasks+=$client.SendAsync($request)
+   }
+   $responses=@($tasks|ForEach-Object {$_.GetAwaiter().GetResult()})
+   if(@($responses|Where-Object StatusCode -eq 'OK').Count -ne 1 -or @($responses|Where-Object StatusCode -eq 'Conflict').Count -ne 1){throw 'Hai yêu cầu đồng thời không cho đúng một thành công và một xung đột.'}
+   $script:passed++;Write-Host 'PASS concurrency two users -> exactly one 200, one 409'
+   $winner=$responses|Where-Object StatusCode -eq 'OK';$winnerId=($winner.Content.ReadAsStringAsync().Result|ConvertFrom-Json).id
+   $winnerToken=if($responses[0].StatusCode -eq 'OK'){$s.accessToken}else{$admin.accessToken}
+   Call DELETE "/api/v1/bookings/$winnerId/hold" 204 $null $winnerToken|Out-Null
+  }finally{foreach($req in $requests){$req.Dispose()};$client.Dispose()}
   Call GET '/booking.js' 200|Out-Null
+ }
+ if($ShortHoldTest){
+  $path="/api/v1/showtimes/$($bookable.id)/seat-map";$map=Call GET $path 200
+  $seat=($map|Where-Object type -eq 'STANDARD'|Select-Object -First 1).seatId
+  $holdInput=@{showtimeId=$bookable.id;seatIds=@($seat);channel='ONLINE'}
+  $hold=Call POST '/api/v1/bookings/hold' 200 $holdInput $s.accessToken $gateway 'expiry-1'
+  Start-Sleep -Seconds 5
+  if(!(Select-String -LiteralPath "$PSScriptRoot\test-CinemaAPI.booking.stdout.log" -Pattern 'Booking expiry worker released 1 expired reservation' -Quiet)){throw 'Chưa xác nhận tiến trình nền tự giải phóng.'}
+  $script:passed++;Write-Host 'PASS background expiry worker without any query'
+  $r=Call GET "/api/v1/bookings/$($hold.id)" 200 $null $s.accessToken
+  if($r.status -ne 'EXPIRED' -or $r.version -ne 1){throw 'Đơn hết hạn chưa cập nhật trạng thái/phiên bản.'}
+  $map=Call GET $path 200;if(($map|Where-Object seatId -eq $seat).status -ne 'AVAILABLE'){throw 'Ghế hết hạn chưa được nhả.'}
+  Call POST '/api/v1/bookings/hold' 200 $holdInput $admin.accessToken $gateway 'expiry-2'|Out-Null
  }
  Write-Host "PASSED $passed HTTP checks. Storage: $(if($RealDatabase){'isolated PostgreSQL'}else{'test memory only'})."
 }finally{

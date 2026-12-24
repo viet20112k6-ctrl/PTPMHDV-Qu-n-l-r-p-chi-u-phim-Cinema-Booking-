@@ -27,7 +27,7 @@
 
 ### 4. Chức năng đặt vé cốt lõi
 - [ ] **4.1 Giữ ghế tạm thời:** 85%: sơ đồ ghế thật, giữ đồng thời 1–8 ghế trong 10 phút bằng Redis Lua, kiểm tra cặp ghế đôi, khóa giá và lưu đơn/PostgreSQL, khóa chống lặp, kiểm tra chủ đơn, hủy giữ và nối giao diện. 123/123 kiểm thử HTTP (3.1–4.1) với kho bộ nhớ đạt; chưa kiểm thử Redis/PostgreSQL thật, hết hạn theo thời gian thực và thao tác trình duyệt.
-- [ ] **4.2 Chống đặt trùng ghế:** chỉ mục duy nhất, khóa lạc quan, tự giải phóng ghế hết hạn.
+- [ ] **4.2 Chống đặt trùng ghế:** 85%: khóa chính ghế/suất và chỉ mục đơn đang giữ; kiểm tra phiên bản đơn khi hủy, tiến trình nền dọn đơn HELD hết hạn và ghi outbox booking.expired trong giao dịch. 126/126 HTTP (cạnh tranh hai người chỉ một thành công); lượt thử TTL 3 giây riêng 104/104 xác nhận worker tự nhả ghế. Chưa thử Redis/PostgreSQL thật và tải k6.
 - [ ] **4.3 Cập nhật ghế tức thời:** WebSocket/SignalR và kết nối giao diện.
 - [ ] **4.4 Kiểm thử đồng thời:** 500 yêu cầu giữ cùng một ghế với k6; chỉ một yêu cầu thành công.
 
