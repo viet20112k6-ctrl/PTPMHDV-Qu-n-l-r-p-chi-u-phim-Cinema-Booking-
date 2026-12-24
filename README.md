@@ -19,8 +19,10 @@ dotnet restore
 dotnet build RapChieuPhim.slnx
 dotnet run --project RapChieuPhim/RapChieuPhim.csproj
 ```
-Giao diện mặc định http://localhost:5080.
+Frontend tĩnh mặc định http://localhost:5080; để thao tác nghiệp vụ qua API cần chạy Gateway và các dịch vụ, dùng http://localhost:5090.
 Cổng API riêng: http://localhost:5090.
 Mỗi dịch vụ dùng một vai trò và cơ sở dữ liệu riêng trong Docker Compose. Cần cài Docker Desktop và cấu hình .env trước khi thử hạ tầng. Không sử dụng dữ liệu hoặc thông tin đăng nhập thật trong demo.
 
 Xem [kế hoạch và tiến độ 33 mục bằng tiếng Việt](docs/progress.md) để biết công việc đã thực hiện, mục đang dở và bước kế tiếp.
+
+[Hướng dẫn cài đặt, vận hành và sử dụng theo vai trò](docs/huong-dan-cai-dat-su-dung.md) · [Kiểm thử tích hợp](docs/sprint-4/kiem-thu-tich-hop.md) · [CI và tài liệu API](docs/sprint-4/9.4-CI-Docker-API.md).
