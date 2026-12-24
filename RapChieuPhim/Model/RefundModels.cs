@@ -1,7 +1,7 @@
 namespace Model;
 public sealed record RefundPolicy(int FullHours,int PartialHours,decimal PartialPercent,decimal ExchangeFee);
 public sealed record RefundQuote(decimal Amount,string Reason);
-public sealed record RefundLock(Guid UserId,Guid RefundId,int ExpectedCount);
+public sealed record RefundLock(Guid UserId,Guid RefundId,int ExpectedCount,bool Exchange=false);
 public sealed record RefundRequested(Guid ReservationId,Guid RefundId,Guid PaymentId,decimal Amount,Guid UserId);
 public sealed record RefundResult(Guid PaymentId,Guid ReservationId,Guid RefundId,decimal Amount);
 public sealed record RefundPayment(Guid Id,Guid ReservationId,Guid PaymentId,decimal Amount,string Status);

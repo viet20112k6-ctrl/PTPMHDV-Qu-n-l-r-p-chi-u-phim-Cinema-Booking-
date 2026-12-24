@@ -12,7 +12,10 @@ Topic: `cinema.events.v1` (partition key = aggregateId). Envelope theo event-env
 | booking.payment_rejected | booking | payment | paymentId,reservationId,amount,reason |
 | payment.refunded | payment | booking/report | paymentId,reservationId,refundId,amount |
 | booking.refunded | booking | ticket/report | reservationId,refundId,paymentId,amount |
-| booking.exchanged | booking | ticket/report | reservationId,newReservationId,amount |
+| booking.exchange_requested | booking | payment | exchangeId (id),old/newReservationId,old/newPaymentId,difference,fee |
+| payment.exchange_settled | payment | booking | ExchangeOrder, status SUCCESS/FAILED |
+| booking.exchange_failed | booking | payment/ticket | ExchangeOrder, status FAILED |
+| booking.exchanged | booking | ticket/report | ExchangeOrder, old/newReservationId,difference,fee |
 | ticket.checked_in/cancelled | ticket | report | ticketId,reservationId,status |
 Schema là hợp đồng thiết kế mục 2.5, chưa khẳng định mọi producer/consumer đã triển khai.
 Mục 5.2: publisher/consumer Booking và Payment đã được viết; topic DLQ cinema.events.v1.dlq. Luồng thử nghiệm đã xác nhận Inbox chống lặp và bù trừ; chưa chạy broker Kafka thật.

@@ -19,7 +19,7 @@ public sealed class BookingCatalog(IHttpClientFactory factory) {
 public sealed class BookingEndpoints(IBookingRepository repo,ISeatLocks locks,BookingCatalog catalog,BookingTiming timing,IConfiguration config){
  TimeSpan HoldTime=>timing.HoldTime;
  public static void Configure(WebApplicationBuilder b,bool requireDb){
-  AuthEndpoints.ConfigureJwt(b);RefundEndpoints.Configure(b);b.Services.AddHttpClient("showtime",c=>{c.BaseAddress=new Uri(b.Configuration["Services:Showtime"]??"http://localhost:5104/");c.Timeout=TimeSpan.FromSeconds(5);});
+  AuthEndpoints.ConfigureJwt(b);RefundEndpoints.Configure(b);ExchangeEndpoints.Configure(b);b.Services.AddHttpClient("showtime",c=>{c.BaseAddress=new Uri(b.Configuration["Services:Showtime"]??"http://localhost:5104/");c.Timeout=TimeSpan.FromSeconds(5);});
   b.Services.AddHttpClient("cinema",c=>{c.BaseAddress=new Uri(b.Configuration["Services:Cinema"]??"http://localhost:5103/");c.Timeout=TimeSpan.FromSeconds(5);});b.Services.AddSingleton<BookingCatalog>();b.Services.AddSingleton<BookingEndpoints>();
   var test=b.Environment.IsDevelopment()&&b.Configuration.GetValue<bool>("Booking:UseMemoryForTests")&&!requireDb;
   var seconds=test?Math.Clamp(b.Configuration.GetValue("Booking:TestHoldSeconds",600),2,600):600;
@@ -100,7 +100,7 @@ public sealed class BookingEndpoints(IBookingRepository repo,ISeatLocks locks,Bo
   app.UseWebSockets(new WebSocketOptions{KeepAliveInterval=TimeSpan.FromSeconds(20)});app.UseAuthentication();app.UseAuthorization();
   app.MapGet("/api/v1/showtimes/{id:guid}/seat-stream",async(Guid id,HttpContext ctx,BookingEndpoints b)=>await b.Stream(id,ctx));
   app.MapGet("/api/v1/showtimes/{id:guid}/seat-map",async(Guid id,BookingEndpoints b)=>Results.Ok(await b.MapSeats(id)));
-  RefundEndpoints.Map(app);
+  RefundEndpoints.Map(app);ExchangeEndpoints.Map(app);
   var g=app.MapGroup("/api/v1/bookings").RequireAuthorization();
   g.MapPost("/hold",async(HoldInput i,HttpContext ctx,BookingEndpoints b)=>Results.Ok(await b.Hold(i,ctx.Request.Headers["Idempotency-Key"].ToString(),ctx.User)));
   g.MapGet("/me",async(ClaimsPrincipal p,BookingEndpoints b)=>Results.Ok(await b.List(User(p))));
@@ -109,5 +109,7 @@ public sealed class BookingEndpoints(IBookingRepository repo,ISeatLocks locks,Bo
   g.MapDelete("/{id:guid}/hold",async(Guid id,ClaimsPrincipal p,BookingEndpoints b)=>{await b.Cancel(User(p),id);return Results.NoContent();});
  }
  async Task<Reservation> StartPayment(Guid id,Guid payment,HttpContext ctx){if(!SagaDispatcher.VerifySecret(config["Secrets:InternalService"],ctx.Request.Headers["X-Cinema-Internal"]))throw new BusinessException(403,"FORBIDDEN","Yêu cầu nội bộ không hợp lệ.");if(payment==Guid.Empty)throw Invalid();await repo.Expire();return await repo.StartPayment(User(ctx.User),id,payment);}
+ public Task<Reservation> ExchangeHold(HoldInput input,string key,ClaimsPrincipal p)=>Hold(input,key,p);
+ public Task CancelExchangeHold(Guid user,Guid id)=>Cancel(user,id);
  async Task<IReadOnlyList<Reservation>> List(Guid user){await repo.Expire();return await repo.List(user);}
 }

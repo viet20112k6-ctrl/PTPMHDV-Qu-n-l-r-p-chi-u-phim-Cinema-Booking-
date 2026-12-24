@@ -21,6 +21,8 @@ INSERT INTO chinh_sach_hoan_ve(ma,so_gio_hoan_toan_bo,so_gio_hoan_mot_phan,phan_
 CREATE TABLE IF NOT EXISTS yeu_cau_hoan_ve(ma uuid PRIMARY KEY DEFAULT gen_random_uuid(),ma_don_dat_ve uuid NOT NULL REFERENCES don_dat_ve(ma),
  so_tien numeric(12,0) NOT NULL CHECK(so_tien>=0),trang_thai text NOT NULL CHECK(trang_thai IN ('PENDING','SUCCESS','FAILED')),
  tao_luc timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS yeu_cau_doi_ve(ma uuid PRIMARY KEY,ma_don_cu uuid NOT NULL REFERENCES don_dat_ve(ma),ma_don_moi uuid NOT NULL UNIQUE REFERENCES don_dat_ve(ma),chenh_lech numeric(12,0) NOT NULL,phi_doi numeric(12,0) NOT NULL CHECK(phi_doi>=0),trang_thai text NOT NULL CHECK(trang_thai IN ('PENDING','SUCCESS','FAILED')),noi_dung jsonb NOT NULL,tao_luc timestamptz NOT NULL DEFAULT now());
+CREATE UNIQUE INDEX IF NOT EXISTS ux_doi_ve_dang_cho ON yeu_cau_doi_ve(ma_don_cu) WHERE trang_thai='PENDING';
 CREATE TABLE IF NOT EXISTS khoa_chong_lap(ma_nguoi_dung uuid NOT NULL,thao_tac text NOT NULL,ma_khoa text NOT NULL,
  ma_bam_yeu_cau text NOT NULL,ma_ket_qua uuid NOT NULL,tao_luc timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(ma_nguoi_dung,thao_tac,ma_khoa));
 CREATE TABLE IF NOT EXISTS su_kien_cho_gui (
