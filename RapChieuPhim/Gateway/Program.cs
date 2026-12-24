@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 var builder=WebApplication.CreateBuilder(args);
+CinemaTelemetry.Add(builder,"gateway");
 // Allow a burst of new TCP connections during seat contention.
 builder.WebHost.UseSockets(o=>o.Backlog=2048);
 var key=builder.Configuration["Secrets:Jwt"];
@@ -22,7 +23,7 @@ builder.Services.AddReverseProxy().LoadFromConfig(builder.Configuration.GetSecti
 var holdLimit=Math.Clamp(builder.Configuration.GetValue("Gateway:HoldPerMinute",15),1,1000);
 builder.Services.AddRateLimiter(o=>{
  o.RejectionStatusCode=429;
- o.OnRejected=async (ctx,ct)=>{ctx.HttpContext.Response.StatusCode=429;if(ctx.Lease.TryGetMetadata(MetadataName.RetryAfter,out var retry))ctx.HttpContext.Response.Headers.RetryAfter=Math.Max(1,(int)Math.Ceiling(retry.TotalSeconds)).ToString();await ctx.HttpContext.Response.WriteAsJsonAsync(new{status=429,code="RATE_LIMITED",title="Quá nhiều yêu cầu. Vui lòng thử lại sau.",traceId=ctx.HttpContext.TraceIdentifier},ct);};
+ o.OnRejected=async (ctx,ct)=>{CinemaTelemetry.RateLimited.Add(1);ctx.HttpContext.Response.StatusCode=429;if(ctx.Lease.TryGetMetadata(MetadataName.RetryAfter,out var retry))ctx.HttpContext.Response.Headers.RetryAfter=Math.Max(1,(int)Math.Ceiling(retry.TotalSeconds)).ToString();await ctx.HttpContext.Response.WriteAsJsonAsync(new{status=429,code="RATE_LIMITED",title="Quá nhiều yêu cầu. Vui lòng thử lại sau.",traceId=ctx.HttpContext.TraceIdentifier},ct);};
  o.AddPolicy("gateway",ctx=>RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString()??"unknown",_=>new FixedWindowRateLimiterOptions{PermitLimit=1000,Window=TimeSpan.FromMinutes(1),QueueLimit=0}));
  o.GlobalLimiter=PartitionedRateLimiter.Create<HttpContext,string>(ctx=>{
   var ip=ctx.Connection.RemoteIpAddress?.ToString()??"unknown";

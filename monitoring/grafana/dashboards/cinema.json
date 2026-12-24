@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "gridPos": {
+        "y": 0.0,
+        "h": 8,
+        "x": 0,
+        "w": 12
+      },
+      "title": "Yêu cầu HTTP theo dịch vụ",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service_name) (rate(http_server_request_duration_seconds_count[5m]))"
+        }
+      ],
+      "id": 1,
+      "type": "timeseries",
+      "datasource": {
+        "uid": "cinema-prom",
+        "type": "prometheus"
+      }
+    },
+    {
+      "gridPos": {
+        "y": 0.0,
+        "h": 8,
+        "x": 12,
+        "w": 12
+      },
+      "title": "Độ trễ HTTP p95",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le,service_name) (rate(http_server_request_duration_seconds_bucket[5m])))"
+        }
+      ],
+      "id": 2,
+      "type": "timeseries",
+      "datasource": {
+        "uid": "cinema-prom",
+        "type": "prometheus"
+      }
+    },
+    {
+      "gridPos": {
+        "y": 8.0,
+        "h": 8,
+        "x": 0,
+        "w": 12
+      },
+      "title": "Thử lại upstream",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service_name) (rate(cinema_upstream_retries_total[5m]))"
+        }
+      ],
+      "id": 3,
+      "type": "timeseries",
+      "datasource": {
+        "uid": "cinema-prom",
+        "type": "prometheus"
+      }
+    },
+    {
+      "gridPos": {
+        "y": 8.0,
+        "h": 8,
+        "x": 12,
+        "w": 12
+      },
+      "title": "Gateway giới hạn yêu cầu",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(cinema_gateway_rate_limited_total[5m]))"
+        }
+      ],
+      "id": 4,
+      "type": "timeseries",
+      "datasource": {
+        "uid": "cinema-prom",
+        "type": "prometheus"
+      }
+    },
+    {
+      "gridPos": {
+        "y": 16.0,
+        "h": 8,
+        "x": 0,
+        "w": 12
+      },
+      "title": "Circuit breaker mở",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service_name) (rate(cinema_upstream_circuit_open_total[5m]))"
+        }
+      ],
+      "id": 5,
+      "type": "timeseries",
+      "datasource": {
+        "uid": "cinema-prom",
+        "type": "prometheus"
+      }
+    }
+  ],
+  "title": "Cinema Booking - Giám sát",
+  "uid": "cinema-booking",
+  "version": 1,
+  "refresh": "10s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  }
+}
