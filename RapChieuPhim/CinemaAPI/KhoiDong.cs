@@ -9,7 +9,26 @@ if(!ServiceNames.IsValid(service))throw new InvalidOperationException("Unknown S
 var requireDb=builder.Configuration.GetValue("Service:RequireDatabase",false);
 builder.Services.AddSingleton(new PostgresDatabase(builder.Configuration.GetConnectionString("ServiceDb")));
 builder.Services.AddSingleton<ServiceHealthCheck>();
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options=>options.AddDocumentTransformer((document,context,ct)=>{
+ document.Info.Title=$"Cinema | {context.DocumentName}";
+ // Chỉ đổi nhãn tài liệu Swagger, không đổi assembly Clime hay các đường dẫn API.
+ if(document.Tags is not null){
+  foreach(var tag in document.Tags.Where(t=>t.Name=="Clime").ToArray())document.Tags.Remove(tag);
+ }
+ document.Tags??=new HashSet<Microsoft.OpenApi.OpenApiTag>();
+ if(!document.Tags.Any(t=>t.Name=="Cinema"))document.Tags.Add(new Microsoft.OpenApi.OpenApiTag{Name="Cinema"});
+ foreach(var path in document.Paths.Values){
+  if(path.Operations is null)continue;
+  foreach(var operation in path.Operations.Values){
+   if(operation.Tags is null)continue;
+   foreach(var tag in operation.Tags.Where(t=>t.Reference.Id=="Clime").ToArray()){
+    operation.Tags.Remove(tag);
+    operation.Tags.Add(new Microsoft.OpenApi.OpenApiTagReference("Cinema",document));
+   }
+  }
+ }
+ return Task.CompletedTask;
+}));
 builder.Services.AddSingleton(new HttpResilienceOptions(5,TimeSpan.FromSeconds(15),2,TimeSpan.FromMilliseconds(100)));
 builder.Services.AddTransient<UpstreamResilienceHandler>();
 builder.Services.ConfigureHttpClientDefaults(b=>b.AddHttpMessageHandler<UpstreamResilienceHandler>());
