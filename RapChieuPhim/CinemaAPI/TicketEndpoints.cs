@@ -60,8 +60,19 @@ public static class TicketEndpoints{
  }
  static Guid User(ClaimsPrincipal p)=>Guid.TryParse(p.FindFirstValue("sub"),out var id)?id:throw new BusinessException(401,"INVALID_TOKEN","JWT không hợp lệ.");
  static async Task<Ticket> Owned(ITicketRepository r,ClaimsPrincipal p,Guid id)=>await r.Find(User(p),id)??throw new BusinessException(404,"TICKET_NOT_FOUND","Không tìm thấy vé của bạn.");
+ static async Task<TicketInfo> Checkin(CheckinInput input,ClaimsPrincipal p,ITicketRepository repo,TicketSigning signer){
+  var parts=(input.QrToken??"").Trim().Split('.');
+  if(parts.Length!=3||parts[0]!="v1"||!Guid.TryParseExact(parts[1],"N",out var id)||parts[2].Length!=64)throw new BusinessException(400,"INVALID_QR","Mã QR không hợp lệ.");
+  var t=await repo.FindAny(id);if(t is null||!signer.Valid(t,parts[2]))throw new BusinessException(400,"INVALID_QR","Mã QR không hợp lệ.");
+  Guid? cinema=null;
+  if(!p.IsInRole("ADMIN")){if(!p.IsInRole("STAFF")||!Guid.TryParse(p.FindFirstValue("cinemaId"),out var c)||c!=t.CinemaId)throw new BusinessException(403,"WRONG_CINEMA","Nhân viên không thuộc rạp của vé.");cinema=c;}
+  var now=DateTimeOffset.UtcNow;if(!CheckinWindow.Allows(t,now))throw new BusinessException(409,"OUTSIDE_CHECKIN_WINDOW","Chỉ soát từ 30 phút trước giờ chiếu đến khi suất kết thúc.");
+  if(t.Status!="ISSUED")throw new BusinessException(409,"TICKET_NOT_USABLE","Vé đã sử dụng hoặc bị hủy.");
+  return TicketInfo.From(await repo.CheckIn(id,User(p),cinema,now));
+ }
  public static void Map(WebApplication app){
   app.UseAuthentication();app.UseAuthorization();
+  app.MapPost("/api/v1/checkin",async(CheckinInput input,ClaimsPrincipal p,ITicketRepository r,TicketSigning signer)=>Results.Ok(await Checkin(input,p,r,signer))).RequireAuthorization(p=>p.RequireRole("STAFF","ADMIN"));
   var g=app.MapGroup("/api/v1/tickets").RequireAuthorization();
   g.MapGet("/by-reservation/{id:guid}",async(Guid id,ClaimsPrincipal p,ITicketRepository r)=>Results.Ok((await r.List(User(p),id)).Select(TicketInfo.From)));
   g.MapGet("/{id:guid}",async(Guid id,ClaimsPrincipal p,ITicketRepository r)=>Results.Ok(TicketInfo.From(await Owned(r,p,id))));

@@ -53,7 +53,7 @@ public sealed class BookingEndpoints(IBookingRepository repo,ISeatLocks locks,Bo
   // Mọi trường hợp kiểm tra dữ liệu thất bại đều nhả đúng khóa UUID trong catch.
   if(!await locks.Acquire(input.ShowtimeId,id,ids,HoldTime)){prior=await repo.Idempotent(user,key,hash);return prior??throw new BusinessException(409,"SEAT_UNAVAILABLE","Một hoặc nhiều ghế đã được giữ.");}
   try{
-   var d=await Details(input.ShowtimeId);if(d.Show.StartsAt<expiry||expiry<=DateTimeOffset.UtcNow)throw Closed();
+   var d=await Details(input.ShowtimeId);if(d.Show.StartsAt<expiry||expiry<=DateTimeOffset.UtcNow||(channel=="ONLINE"&&expiry>d.Show.StartsAt.AddMinutes(-15)))throw Closed();
    if(channel=="COUNTER"&&p.IsInRole("STAFF")&&(await catalog.Room(d.Show.AuditoriumId)).CinemaId.ToString()!=p.FindFirstValue("cinemaId"))throw new BusinessException(403,"WRONG_CINEMA","Nhân viên không thuộc rạp của suất chiếu.");
    var selected=d.Seats.Where(s=>ids.Contains(s.Id)).ToArray();if(selected.Length!=ids.Length)throw Invalid();
    foreach(var s in selected.Where(s=>s.SeatType=="COUPLE"))if(s.PairId is null||selected.Count(x=>x.PairId==s.PairId)!=2)throw new BusinessException(400,"COUPLE_REQUIRED","Cần giữ đủ cặp ghế đôi.");

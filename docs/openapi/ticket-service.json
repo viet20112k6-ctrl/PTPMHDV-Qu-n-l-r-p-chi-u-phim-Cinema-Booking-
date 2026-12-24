@@ -3,7 +3,7 @@
   "info": {
     "title": "Cinema Booking ticket-service",
     "version": "1.0.0",
-    "description": "6.1 phát hành vé, QR HMAC, PDF vé; kiểm tra soát vé tại mục 6.2."
+    "description": "6.1–6.2: vé QR HMAC, PDF và check-in đúng rạp/thời gian, chỉ dùng một lần. Camera cần thiết bị/trình duyệt hỗ trợ."
   },
   "servers": [
     {

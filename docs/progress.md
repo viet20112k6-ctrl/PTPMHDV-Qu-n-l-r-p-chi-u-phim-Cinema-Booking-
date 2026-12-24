@@ -40,7 +40,7 @@
 
 ### 6. Phát hành và soát vé
 - [ ] **6.1 Tạo vé:** mã QR có chữ ký HMAC, in vé PDF.
-- [ ] **6.2 Soát vé:** quét QR, ngăn sử dụng vé hai lần.
+- [ ] **6.2 Soát vé:** 90%: kiểm tra QR HMAC, đúng rạp, 30 phút trước chiếu tới kết thúc; UPDATE trạng thái nguyên tử và nhật ký soát duy nhất, nối giao diện máy đọc QR/camera. 220/220 kiểm tra đạt, hai lượt quét đồng thời chỉ một thành công. Chưa thử PostgreSQL/Kafka thật và camera vật lý.
 - [ ] **6.3 Gửi vé:** email chứa QR và PDF.
 
 ### 7. Hoàn và đổi vé
