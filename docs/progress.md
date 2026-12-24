@@ -4,7 +4,7 @@
 - [x] 1.3 ERD, 9 schema PostgreSQL. DDL chưa được thực chạy.
 - [x] 1.4 Sequence, saga và thiết kế Redis Lua/optimistic concurrency.
 - [ ] 2.1 Hạ tầng: source scaffold, Docker Compose và Gateway; build 0 lỗi/0 cảnh báo; thử auth và booking riêng, frontend và gateway proxy 200; chưa chạy Docker/PG/Redis/Kafka thực.
-- [ ] 2.2 UI mock phim và login.
+- [x] 2.2 UI mock phim, lịch chiếu, login và menu 3 vai trò; kiểm tra trực tiếp đạt.
 - [ ] 2.3 UI mock ghế và thanh toán.
 - [ ] 2.4 UI mock quầy, admin/dashboard.
 - [ ] 2.5 OpenAPI và event schema.
