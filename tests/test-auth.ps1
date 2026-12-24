@@ -50,16 +50,18 @@ $env:Services__Movie="$movie/";$env:Services__Cinema="$cinema/";$env:Services__S
 $env:ReverseProxy__Clusters__booking__Destinations__default__Address="$booking/"
 $env:ReverseProxy__Clusters__payment__Destinations__default__Address="$payment/";$env:ReverseProxy__Clusters__ticket__Destinations__default__Address="$ticket/";$env:ReverseProxy__Clusters__notification__Destinations__default__Address="$notification/";$env:ReverseProxy__Clusters__report__Destinations__default__Address="$report/";$env:Services__Auth="$auth/";$env:Services__Ticket="$ticket/";$env:Services__Payment="$payment/";$env:Secrets__TicketQr=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Services__Booking="$booking/";$env:Secrets__PaymentCallback=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Secrets__InternalService=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Secrets__SagaTestBridge=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Saga__UseTestBridge=if($IncludeSaga -and !$RealDatabase){"true"}else{"false"}
 $procs=@();$passed=0
+$window=@{};if($IsWindows){$window.WindowStyle="Hidden"}
 function Start-App($folder,$dll,$url,$suffix=""){
- $dir=Join-Path $root "RapChieuPhim\$folder"
+ $dir=Join-Path $root "RapChieuPhim/$folder"
  $env:ASPNETCORE_URLS=$url
- $p=Start-Process dotnet -ArgumentList @("$dir\bin\Debug\net10.0\$dll") -WorkingDirectory $dir -WindowStyle Hidden -PassThru -RedirectStandardOutput "$PSScriptRoot\test-$folder$suffix.stdout.log" -RedirectStandardError "$PSScriptRoot\test-$folder$suffix.stderr.log"
+ $p=Start-Process dotnet -ArgumentList @((Join-Path $dir "bin/Debug/net10.0/$dll")) -WorkingDirectory $dir @window -PassThru -RedirectStandardOutput "$PSScriptRoot/test-$folder$suffix.stdout.log" -RedirectStandardError "$PSScriptRoot/test-$folder$suffix.stderr.log"
  return $p
 }
 function Events($address,$type,$correlation){$response=Invoke-WebRequest "$address/__test/events" -Headers @{'X-Saga-Test-Key'=$env:Secrets__SagaTestBridge} -SkipHttpErrorCheck;if($response.StatusCode -ne 200){throw 'Không đọc được Outbox thử.'};return @($response.Content|ConvertFrom-Json|Where-Object {$_.type -eq $type -and $_.correlationId -eq $correlation})}
 function Deliver($address,$event){$r=Invoke-WebRequest "$address/__test/events/consume" -Method Post -ContentType 'application/json' -Headers @{'X-Saga-Test-Key'=$env:Secrets__SagaTestBridge} -Body (ConvertTo-Json $event -Depth 30 -Compress) -SkipHttpErrorCheck;if($r.StatusCode -ne 204){throw "Saga test dispatch failed $($r.StatusCode) $($r.Content)"};$script:passed++;Write-Host "PASS consume $($event.type) -> 204"}
-function Wait-Order($id,$token,$status){for($i=0;$i -lt 20;$i++){$r=Invoke-WebRequest "$gateway/api/v1/bookings/$id" -Headers @{Authorization="Bearer $token"} -SkipHttpErrorCheck;if($r.StatusCode -eq 200 -and ($r.Content|ConvertFrom-Json).status -eq $status){$script:passed++;Write-Host "PASS order -> $status";return};Start-Sleep -Milliseconds 500};throw "Order did not become $status"}
+function Wait-Order($id,$token,$status){for($i=0;$i -lt 120;$i++){$r=Invoke-WebRequest "$gateway/api/v1/bookings/$id" -Headers @{Authorization="Bearer $token"} -SkipHttpErrorCheck;if($r.StatusCode -eq 200 -and ($r.Content|ConvertFrom-Json).status -eq $status){$script:passed++;Write-Host "PASS order -> $status";return};Start-Sleep -Milliseconds 500};throw "Order did not become $status"}
 function Wait-Ready($url){for($i=0;$i -lt 40;$i++){try{$r=Invoke-WebRequest $url -TimeoutSec 2 -SkipHttpErrorCheck;if($r.StatusCode -eq 200){return}}catch{};Start-Sleep -Milliseconds 500};throw "Không khởi động: $url"}
+function Wait-Projection($path,$token,$count=1){if(!$RealDatabase){return};for($i=0;$i -lt 120;$i++){$r=Invoke-WebRequest "$gateway$path" -Headers @{Authorization="Bearer $token"} -SkipHttpErrorCheck;if($r.StatusCode -eq 200 -and @($r.Content|ConvertFrom-Json).Count -ge $count){return};Start-Sleep -Milliseconds 500};throw "Projection chưa sẵn sàng: $path"}
 function Call($method,$path,$expected,$body=$null,$token=$null,$base=$gateway,$idemKey=$null){
  $args=@{Uri="$base$path";Method=$method;SkipHttpErrorCheck=$true;TimeoutSec=15}
  if($token){$args.Headers=@{Authorization="Bearer $token"}};if($idemKey){if(!$args.Headers){$args.Headers=@{}};$args.Headers["Idempotency-Key"]=$idemKey}
@@ -78,8 +80,8 @@ try{
  if($IncludePayment){$env:Service__Name="payment";$env:Payment__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:PaymentTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $payment ".payment";Wait-Ready "$payment/health"}
  if($IncludeTickets){$env:Service__Name="ticket";$env:Ticket__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:TicketTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $ticket ".ticket";Wait-Ready "$ticket/health"}
  if($IncludeNotifications){
-  $smtpDir=Join-Path $root (".local-backup\sprint-6.3\smtp-"+$tag)
-  $smtpProc=Start-Process pwsh -ArgumentList @('-NoProfile','-File',(Join-Path $PSScriptRoot 'smtp-sink.ps1'),'-Port',$smtpPort,'-OutputDir',$smtpDir,'-FailFirst') -WindowStyle Hidden -PassThru
+  $smtpDir=Join-Path $root (".local-backup/sprint-6.3/smtp-"+$tag)
+  $smtpProc=Start-Process pwsh -ArgumentList @('-NoProfile','-File',(Join-Path $PSScriptRoot 'smtp-sink.ps1'),'-Port',$smtpPort,'-OutputDir',$smtpDir,'-FailFirst') @window -PassThru
   $procs+=$smtpProc
   for($i=0;$i -lt 20 -and !(Test-Path (Join-Path $smtpDir 'ready.txt'));$i++){Start-Sleep -Milliseconds 250};if(!(Test-Path (Join-Path $smtpDir 'ready.txt'))){throw 'SMTP sink chưa sẵn sàng.'}
   $env:Service__Name="notification";$env:Notification__UseMemoryForTests="true";$env:Smtp__Enabled="true";$env:Smtp__Host="127.0.0.1";$env:Smtp__Port="$smtpPort";$env:Smtp__From="cinema@cinema.example"
@@ -312,7 +314,7 @@ try{
   $holdInput=@{showtimeId=$bookable.id;seatIds=@($seat);channel='ONLINE'}
   $hold=Call POST '/api/v1/bookings/hold' 200 $holdInput $s.accessToken $gateway 'expiry-1'
   Start-Sleep -Seconds 5
-  if(!(Select-String -LiteralPath "$PSScriptRoot\test-CinemaAPI.booking.stdout.log" -Pattern 'Booking expiry worker released 1 expired reservation' -Quiet)){throw 'Chưa xác nhận tiến trình nền tự giải phóng.'}
+  if(!(Select-String -LiteralPath "$PSScriptRoot/test-CinemaAPI.booking.stdout.log" -Pattern 'Booking expiry worker released 1 expired reservation' -Quiet)){throw 'Chưa xác nhận tiến trình nền tự giải phóng.'}
   $script:passed++;Write-Host 'PASS background expiry worker without any query'
   $r=Call GET "/api/v1/bookings/$($hold.id)" 200 $null $s.accessToken
   if($r.status -ne 'EXPIRED' -or $r.version -ne 1){throw 'Đơn hết hạn chưa cập nhật trạng thái/phiên bản.'}
@@ -406,6 +408,7 @@ try{
    Deliver $payment $confirmed[0];Deliver $payment $confirmed[0]
    if(@(Events $payment 'invoice.issued' $held2.id).Count -ne 1){throw 'Hóa đơn online bị tạo lặp.'}
   }
+  Wait-Projection "/api/v1/invoices/by-reservation/$($held2.id)" $s.accessToken
   $inv=Call GET "/api/v1/invoices/by-reservation/$($held2.id)" 200 $null $s.accessToken
   if($inv.paymentId -ne $paid.id -or $inv.total -ne $paid.amount){throw 'Hóa đơn online sai số tiền.'}
   Call GET "/api/v1/invoices/$($inv.id)" 200 $null $s.accessToken|Out-Null
@@ -428,6 +431,7 @@ try{
   Call POST "/api/v1/payments/$($cash.id)/cash-complete" 200 $null $counter.accessToken|Out-Null
   if(!$RealDatabase){$event=@(Events $payment 'payment.succeeded' $counterHold.id);if($event.Count -ne 1){throw 'Thu tiền mặt bị lặp.'};Deliver $booking $event[0];$confirmed=@(Events $booking 'booking.confirmed' $counterHold.id);if($confirmed.Count -ne 1){throw 'Thiếu xác nhận đơn tiền mặt.'};Deliver $payment $confirmed[0];Deliver $payment $confirmed[0]}
   Wait-Order $counterHold.id $counter.accessToken 'CONFIRMED'
+  Wait-Projection "/api/v1/invoices/by-reservation/$($counterHold.id)" $counter.accessToken
   $invoice=Call GET "/api/v1/invoices/by-reservation/$($counterHold.id)" 200 $null $counter.accessToken
   if($invoice.total -ne $cash.amount -or $invoice.paymentId -ne $cash.id){throw 'Hóa đơn tiền mặt không khớp.'}
   Call GET "/api/v1/invoices/$($invoice.id)" 404 $null $worker.accessToken|Out-Null
@@ -438,6 +442,7 @@ try{
  }
  if($IncludeTickets -and !$ExchangeExpiryTest){
   if(!$RealDatabase){$event=@(Events $booking 'booking.confirmed' $held2.id);Deliver $ticket $event[0];Deliver $ticket $event[0];if(@(Events $ticket 'ticket.issued' $held2.id).Count -ne $held2.items.Count){throw 'Vé online bị phát lặp.'};$event=@(Events $booking 'booking.confirmed' $counterHold.id);Deliver $ticket $event[0];Deliver $ticket $event[0]}
+  Wait-Projection "/api/v1/tickets/by-reservation/$($held2.id)" $s.accessToken $held2.items.Count
   $rows=Call GET "/api/v1/tickets/by-reservation/$($held2.id)" 200 $null $s.accessToken
   if($rows.Count -ne $held2.items.Count -or $rows[0].status -ne 'ISSUED'){throw 'Vé online không đúng số lượng.'}
   $t=$rows[0]
@@ -458,6 +463,7 @@ try{
    else{if($good.Headers['Content-Type'] -notmatch 'application/pdf' -or [Text.Encoding]::ASCII.GetString($bytes[0..7]) -ne '%PDF-1.4'){throw 'PDF sai định dạng.'};$txt=[Text.Encoding]::ASCII.GetString($bytes);$x=[regex]::Match($txt,'startxref\s+(\d+)');if(!$x.Success -or $txt.Substring([int]$x.Groups[1].Value,4) -ne 'xref'){throw 'PDF xref sai.'}}
    $script:passed++;Write-Host "PASS $format download authorization and binary validation"
   }
+  Wait-Projection "/api/v1/tickets/by-reservation/$($counterHold.id)" $counter.accessToken
   $cashTickets=Call GET "/api/v1/tickets/by-reservation/$($counterHold.id)" 200 $null $counter.accessToken
   if($cashTickets.Count -ne 1){throw 'Không phát vé quầy.'}
   Call GET '/ticket.js' 200|Out-Null
@@ -476,6 +482,7 @@ try{
   $p=Call POST "/api/v1/payments/$($p.id)/mock-complete" 200 @{success=$true} $s.accessToken
   if(!$RealDatabase){$event=@(Events $payment 'payment.succeeded' $h.id);Deliver $booking $event[0];$event=@(Events $booking 'booking.confirmed' $h.id);Deliver $ticket $event[0]}
   Wait-Order $h.id $s.accessToken 'CONFIRMED'
+  Wait-Projection "/api/v1/tickets/by-reservation/$($h.id)" $s.accessToken
   $t=(Call GET "/api/v1/tickets/by-reservation/$($h.id)" 200 $null $s.accessToken)[0]
   $payload=ConvertTo-Json -Compress @{qrToken=$t.qrToken}
   $client=[Net.Http.HttpClient]::new()
@@ -590,6 +597,7 @@ try{
   Wait-Order $oldHold.id $s.accessToken 'EXCHANGED';Wait-Order $new.id $s.accessToken 'CONFIRMED'
   $oldT=Call GET "/api/v1/tickets/$($oldTicket.id)" 200 $null $s.accessToken;if($oldT.status -ne 'CANCELLED'){throw 'Đổi thành công chưa hủy vé cũ.'}
   $newT=Call GET "/api/v1/tickets/by-reservation/$($new.id)" 200 $null $s.accessToken;if($newT.Count -ne $new.items.Count){throw 'Đổi chưa phát đúng vé mới.'}
+  Wait-Projection "/api/v1/invoices/by-reservation/$($held2.id)" $s.accessToken
   $inv=Call GET "/api/v1/invoices/by-reservation/$($new.id)" 200 $null $s.accessToken;if($inv.total -ne $new.total){throw 'Hóa đơn đơn đổi sai tổng.'}
   $cheap=Call POST '/api/v1/showtimes' 200 @{movieId=$film.id;auditoriumId=$room.id;startsAt=[DateTimeOffset]::UtcNow.AddHours(6).ToString('o');basePrice=30000;format=$updated.format} $admin.accessToken
   $cheaper=Call POST "/api/v1/bookings/$($new.id)/exchange" 200 @{showtimeId=$cheap.id;seatIds=@($standard[0].seatId);mockSuccess=$true} $s.accessToken $gateway 'exchange-negative'

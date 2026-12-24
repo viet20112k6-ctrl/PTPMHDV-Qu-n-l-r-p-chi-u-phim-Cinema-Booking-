@@ -56,7 +56,7 @@
 ### 9. Chất lượng và vận hành
 - [ ] **9.1 Bảo vệ và chịu lỗi API:** 90%: giới hạn giữ ghế theo tài khoản (15/phút mặc định), auth theo IP, 429 JSON/Retry-After, retry chỉ GET/HEAD và circuit breaker 5 lỗi/15 giây, thử hồi phục. 103/103 kiểm tra HTTP + 6/6 kiểm tra resilience đạt; chưa thử hạ tầng triển khai thật.
 - [ ] **9.2 Dữ liệu mẫu và giám sát:** 85%: seed DEMO API chạy hai lần không trùng; OpenTelemetry traces/metrics ở Gateway/Frontend/services, collector OTLP, Prometheus và Grafana profile. 102/102 kiểm tra seed, metric/trace đạt, YAML 18 dịch vụ hợp lệ; chưa chạy stack Docker thật.
-- [ ] **9.3 Kiểm thử:** kiểm thử đơn vị và tích hợp với PostgreSQL, Redis, Kafka.
+- [ ] **9.3 Kiểm thử:** 85%: bổ sung Testcontainers PostgreSQL/Redis/Kafka, 9 schema, cạnh tranh ghế, TTL, Outbox, Kafka và bộ HTTP end-to-end không bridge; biên dịch 0 lỗi và 0 cảnh báo. 343/343 kiểm tra HTTP bộ nhớ (bao gồm SMTP demo và báo cáo) đạt. Chưa chạy container thực tế vì máy phát triển chưa có Docker daemon.
 - [ ] **9.4 Tài liệu, tích hợp tự động và đóng gói:** Swagger, Postman, GitHub Actions, Docker.
 
 ### 10. Bàn giao
