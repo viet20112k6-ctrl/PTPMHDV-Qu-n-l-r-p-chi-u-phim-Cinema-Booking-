@@ -22,7 +22,7 @@
 ### 3. Xác thực và danh mục
 - [ ] **3.1 Đăng ký, đăng nhập và phân quyền:** 90%: API đăng ký/đăng nhập, JWT 15 phút, refresh token xoay vòng, đăng xuất, PostgreSQL repository, phân quyền 3 vai trò tại Gateway và dịch vụ, nối giao diện. Build 0 lỗi, 0 cảnh báo; 23 kiểm thử HTTP qua Gateway với kho thử nghiệm bộ nhớ đạt. Chưa kiểm thử PostgreSQL thật và giao diện thao tác trên trình duyệt.
 - [ ] **3.2 Quản lý phim:** 90%: thêm/xem/sửa/ngừng chiếu phim, thêm và chọn nhiều thể loại, thời lượng và phân loại độ tuổi; kiểm tra ADMIN tại Gateway và dịch vụ, nối giao diện thật. 46/46 kiểm thử HTTP mục 3.1–3.2 với kho bộ nhớ đạt; chưa thử PostgreSQL thật và thao tác trình duyệt.
-- [ ] **3.3 Quản lý rạp và phòng chiếu:** mẫu sơ đồ ghế, tạo ghế.
+- [ ] **3.3 Quản lý rạp và phòng chiếu:** 90%: thêm/sửa rạp, tạo/sửa phòng, tạo mẫu sơ đồ ghế và tự sinh ghế thường/VIP/đôi, bỏ qua lối đi; bảo toàn mã ghế khi sửa phòng. Nối giao diện quản trị, phân quyền ADMIN. 69/69 HTTP qua Gateway (3.1–3.3) với kho thử nghiệm bộ nhớ đạt; chưa thử PostgreSQL thật và thao tác trình duyệt.
 - [ ] **3.4 Quản lý suất chiếu:** chống trùng giờ, định giá theo giờ và ghế.
 
 ### 4. Chức năng đặt vé cốt lõi
