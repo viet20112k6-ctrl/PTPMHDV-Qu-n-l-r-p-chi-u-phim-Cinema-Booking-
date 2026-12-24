@@ -1,4 +1,6 @@
 using System.Net.Http.Json;
+using System.Net.WebSockets;
+using System.Text.Json;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -60,8 +62,41 @@ public sealed class BookingEndpoints(IBookingRepository repo,ISeatLocks locks,Bo
  }
  async Task<Reservation> Find(Guid user,Guid id){await repo.Expire();return await repo.Find(user,id)??throw new BusinessException(404,"BOOKING_NOT_FOUND","Không tìm thấy đơn của bạn.");}
  async Task Cancel(Guid user,Guid id){await repo.Expire();var r=await repo.Cancel(user,id);await locks.Release(r.ShowtimeId,r.Id,r.Items.Select(x=>x.SeatId).ToArray());}
+ async Task Stream(Guid id,HttpContext ctx){
+  if(!ctx.WebSockets.IsWebSocketRequest){ctx.Response.StatusCode=400;await ctx.Response.WriteAsJsonAsync(new{code="WEBSOCKET_REQUIRED",title="Cần kết nối WebSocket."});return;}
+  // Kiểm tra suất và lấy snapshot trước khi chấp nhận kết nối.
+  var current=await MapSeats(id);
+  using var ws=await ctx.WebSockets.AcceptWebSocketAsync();
+  using var cts=CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+  var ct=cts.Token;
+  async Task Send(SeatState[] seats){
+   var bytes=JsonSerializer.SerializeToUtf8Bytes(new {type="seat-state",showtimeId=id,seats},new JsonSerializerOptions(JsonSerializerDefaults.Web));
+   await ws.SendAsync(new ArraySegment<byte>(bytes),WebSocketMessageType.Text,true,ct);
+  }
+  try{
+   await Send(current);
+   var buffer=new byte[1024];var receive=ws.ReceiveAsync(new ArraySegment<byte>(buffer),ct);
+   while(ws.State==WebSocketState.Open&&!ct.IsCancellationRequested){
+    var tick=Task.Delay(TimeSpan.FromSeconds(1),ct);
+    if(await Task.WhenAny(tick,receive)==receive){
+     var result=await receive;
+     // Luồng chỉ gửi dữ liệu máy chủ, không nhận lệnh giữ ghế.
+     if(result.MessageType==WebSocketMessageType.Close)await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure,"",ct);
+     else await ws.CloseOutputAsync(WebSocketCloseStatus.PolicyViolation,"Read-only stream",ct);
+     break;
+    }
+    var active=(await repo.Active(id)).ToDictionary(s=>s.SeatId,s=>s.Status);
+    var next=current.Select(s=>s with{Status=active.GetValueOrDefault(s.SeatId,"AVAILABLE")}).ToArray();
+    if(!current.SequenceEqual(next)){await Send(next);current=next;}
+   }
+  }catch(OperationCanceledException) when(ct.IsCancellationRequested){}
+   catch(WebSocketException){}
+   catch(Exception){if(ws.State==WebSocketState.Open)try{await ws.CloseOutputAsync(WebSocketCloseStatus.InternalServerError,"Seat stream unavailable",CancellationToken.None);}catch(WebSocketException){}}
+  finally{cts.Cancel();}
+ }
  public static void Map(WebApplication app){
-  app.UseAuthentication();app.UseAuthorization();
+  app.UseWebSockets(new WebSocketOptions{KeepAliveInterval=TimeSpan.FromSeconds(20)});app.UseAuthentication();app.UseAuthorization();
+  app.MapGet("/api/v1/showtimes/{id:guid}/seat-stream",async(Guid id,HttpContext ctx,BookingEndpoints b)=>await b.Stream(id,ctx));
   app.MapGet("/api/v1/showtimes/{id:guid}/seat-map",async(Guid id,BookingEndpoints b)=>Results.Ok(await b.MapSeats(id)));
   var g=app.MapGroup("/api/v1/bookings").RequireAuthorization();
   g.MapPost("/hold",async(HoldInput i,HttpContext ctx,BookingEndpoints b)=>Results.Ok(await b.Hold(i,ctx.Request.Headers["Idempotency-Key"].ToString(),ctx.User)));
