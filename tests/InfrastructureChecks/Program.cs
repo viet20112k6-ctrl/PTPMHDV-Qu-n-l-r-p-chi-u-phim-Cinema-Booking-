@@ -56,6 +56,17 @@ await using (var locks = new RedisSeatLocks(redis.GetConnectionString())) {
     await Task.Delay(700, ct);
     Check(await locks.Acquire(show, winner, [seat], TimeSpan.FromSeconds(30)), "Redis tự hết hạn");
 }
+await using (var gatewayA = new CinemaGateway.RedisGatewayLimiter(redis.GetConnectionString()))
+await using (var gatewayB = new CinemaGateway.RedisGatewayLimiter(redis.GetConnectionString())) {
+    var identity = Guid.NewGuid().ToString();
+    var ttl = TimeSpan.FromSeconds(5);
+    await Task.WhenAll(gatewayA.Check("ci-warm-a",identity,3,ttl),gatewayB.Check("ci-warm-b",identity,3,ttl));
+    var decisions = await Task.WhenAll(Enumerable.Range(0, 20).Select(i => (i % 2 == 0 ? gatewayA : gatewayB).Check("ci-hold", identity, 3, ttl)));
+    Check(decisions.Count(x => x.Allowed) == 3 && decisions.Where(x=>!x.Allowed).All(x=>x.RetryAfter>0), "Redis giới hạn chung 3/20 qua hai Gateway");
+    Check((await gatewayB.Check("ci-hold", Guid.NewGuid().ToString(), 3, ttl)).Allowed, "Giới hạn không ảnh hưởng tài khoản khác");
+    await Task.Delay(5200, ct);
+    Check((await gatewayA.Check("ci-hold", identity, 3, ttl)).Allowed, "Redis giới hạn tự hết hạn");
+}
 await using (var db = new PostgresDatabase(strings["csdl_dat_ve_test"])) {
     var bookings = new BookingRepository(db);
     var show = Guid.NewGuid(); var seat = Guid.NewGuid();

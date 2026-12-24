@@ -1,3 +1,5 @@
+using CinemaGateway;
+using StackExchange.Redis;
 using System.Threading.RateLimiting;
 using System.Security.Cryptography;
 using System.Text;
@@ -20,6 +22,7 @@ builder.Services.AddAuthorization(o=>{
  o.AddPolicy("Staff",p=>p.RequireRole("STAFF","ADMIN"));
 });
 builder.Services.AddReverseProxy().LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"));
+var redis=builder.Configuration["Redis:Connection"];var requireRedis=builder.Configuration.GetValue("Gateway:RequireRedis",false);var distributed=!string.IsNullOrWhiteSpace(redis);if(requireRedis&&!distributed)throw new InvalidOperationException("Gateway cần Redis.");if(distributed)builder.Services.AddSingleton(new RedisGatewayLimiter(redis));
 var holdLimit=Math.Clamp(builder.Configuration.GetValue("Gateway:HoldPerMinute",15),1,1000);
 builder.Services.AddRateLimiter(o=>{
  o.RejectionStatusCode=429;
@@ -35,7 +38,32 @@ builder.Services.AddRateLimiter(o=>{
   return RateLimitPartition.GetNoLimiter("other");
  });
 });
-var app=builder.Build();app.UseAuthentication();app.UseRateLimiter();app.UseAuthorization();
+var app=builder.Build();app.UseAuthentication();
+if(distributed){
+ app.Use(async(ctx,next)=>{
+  if(ctx.Request.Path.Equals("/gateway-health",StringComparison.OrdinalIgnoreCase)){await next(ctx);return;}
+  var limiter=ctx.RequestServices.GetRequiredService<RedisGatewayLimiter>();
+  var ip=ctx.Connection.RemoteIpAddress?.ToString()??"unknown";
+  var path=ctx.Request.Path;
+  var scope="gateway";var identity=ip;var limit=1000;
+  async Task<bool> Allow(string s,string who,int cap){
+   var decision=await limiter.Check(s,who,cap,TimeSpan.FromMinutes(1));
+   if(decision.Allowed)return true;
+   CinemaTelemetry.RateLimited.Add(1);ctx.Response.StatusCode=429;ctx.Response.Headers.RetryAfter=decision.RetryAfter.ToString();
+   await ctx.Response.WriteAsJsonAsync(new{status=429,code="RATE_LIMITED",title="Quá nhiều yêu cầu. Vui lòng thử lại sau.",traceId=ctx.TraceIdentifier});return false;
+  }
+  try{
+   if(path.StartsWithSegments("/api/v1/auth")){scope="auth";limit=30;}
+   else if(HttpMethods.IsPost(ctx.Request.Method)&&path.Equals("/api/v1/bookings/hold",StringComparison.OrdinalIgnoreCase)){
+    scope="hold";identity=ctx.User.Identity?.IsAuthenticated==true?ctx.User.FindFirst("sub")?.Value??ip:ip;limit=holdLimit;
+   }
+   if(scope!="gateway"&&!await Allow(scope,identity,limit))return;
+   if(!await Allow("gateway",ip,1000))return;
+  }catch(RedisException){ctx.Response.StatusCode=503;await ctx.Response.WriteAsJsonAsync(new{status=503,code="RATE_LIMIT_UNAVAILABLE",title="Dịch vụ giới hạn tần suất chưa sẵn sàng.",traceId=ctx.TraceIdentifier});return;}
+  await next(ctx);
+ });
+}else app.UseRateLimiter();
+app.UseAuthorization();
 app.MapGet("/gateway-health",()=>new {status="UP",service="gateway"});
-app.MapReverseProxy().RequireRateLimiting("gateway");
+var proxy=app.MapReverseProxy();if(!distributed)proxy.RequireRateLimiting("gateway");
 app.Run();
