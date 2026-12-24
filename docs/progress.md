@@ -7,7 +7,7 @@
 - [x] 2.2 UI mock phim, lịch chiếu, login và menu 3 vai trò; kiểm tra trực tiếp đạt.
 - [x] 2.3 UI template JSON, giữ ghế 10 phút, checkout mock; kiểm thử local đạt.
 - [ ] 2.4 Đã có UI mock quầy, admin/dashboard; test model đạt trên cloud, cần sync và kiểm thử UI trên máy Việt.
-- [ ] 2.5 OpenAPI và event schema.
+- [x] 2.5 Hợp đồng OpenAPI 9 service, schema Kafka event; kiểm tra JSON/ref/parameter; chưa phải kết quả API runtime.
 - [ ] Sprint 2: 3.1–4.4.
 - [ ] Sprint 3: 5.1–7.2.
 - [ ] Sprint 4: 8.1–10.2.
