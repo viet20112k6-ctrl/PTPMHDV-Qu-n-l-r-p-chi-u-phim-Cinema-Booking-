@@ -326,7 +326,7 @@ try{
   $targetSeat=$standard[0].seatId
   $map=Call GET $path 200
   if(($map|Where-Object seatId -eq $targetSeat).status -ne 'AVAILABLE'){throw 'Ghế kiểm thử k6 không trống.'}
-  $tokenFile=Join-Path $root '.local-backup\sprint-4.4\k6-test-tokens.json'
+  $tokenFile=Join-Path $root '.local-backup/sprint-4.4/k6-test-tokens.json';New-Item -ItemType Directory -Force -Path (Split-Path $tokenFile)|Out-Null
   function Base64Url([byte[]]$b){return [Convert]::ToBase64String($b).TrimEnd('=').Replace('+','-').Replace('/','_')}
   $h=Base64Url ([Text.Encoding]::UTF8.GetBytes('{"alg":"HS256","typ":"JWT"}'))
   $key=[Text.Encoding]::UTF8.GetBytes($env:Secrets__Jwt)
@@ -663,7 +663,7 @@ try{
    $a=XRead 'xl/worksheets/sheet1.xml';$net=[decimal]0
    foreach($row in @($a.worksheet.sheetData.row)|Where-Object {[int]$_.r -gt 1}){$cell=$row.c|Where-Object r -match '^F\d+$';if($cell.t -eq 's' -or !$cell.v){throw 'Tiền thuần xuất sai kiểu ô.'};$net+=[decimal]$cell.v}
    if($net -ne ($gross-$refunded+$adjustment)){throw "Excel net $net không khớp API."}
-   $file=Join-Path $root '.local-backup\sprint-8.2\bao-cao-doanh-thu-test.xlsx';[IO.File]::WriteAllBytes($file,$xlsx.RawContentStream.ToArray())
+   $file=Join-Path $root '.local-backup\sprint-8.2\bao-cao-doanh-thu-test.xlsx';New-Item -ItemType Directory -Force -Path (Split-Path $file)|Out-Null;[IO.File]::WriteAllBytes($file,$xlsx.RawContentStream.ToArray())
    $script:passed++;Write-Host 'PASS workbook 3 worksheets, numeric net reconciles'
   }finally{$zip.Dispose();$ms.Dispose()}
   Call GET '/report.js' 200|Out-Null

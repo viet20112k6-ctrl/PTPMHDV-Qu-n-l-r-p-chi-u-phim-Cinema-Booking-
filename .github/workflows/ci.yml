@@ -42,12 +42,12 @@ jobs:
       - run: dotnet build RapChieuPhim/RapChieuPhim.slnx --nologo
       - run: docker info
       - run: dotnet run --project tests/InfrastructureChecks -- .
-      - name: Đếm log lỗi dịch vụ (không đăng nội dung)
+      - name: Hiển thị loại lỗi thử nghiệm
         if: failure()
         shell: bash
         run: |
-          for log in tests/test-*.stderr.log; do
-            if [ -f "$log" ]; then echo "$log"; wc -l "$log"; fi
+          for log in tests/test-*.stdout.log tests/test-*.stderr.log; do
+            if [ -f "$log" ]; then echo "$log"; grep -E "System\.(InvalidOperationException|DataException|ArgumentException|NotSupportedException)|Npgsql\.PostgresException:|at DAL\." "$log" | head -35 || true; fi
           done
   package:
     name: Đóng gói Docker và kiểm tra cấu hình
@@ -62,5 +62,5 @@ jobs:
       GRAFANA_ADMIN_PASSWORD: local-ci-only-demo
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose --profile monitoring config --quiet
+      - run: docker compose --profile observability config --quiet
       - run: docker compose build auth gateway frontend

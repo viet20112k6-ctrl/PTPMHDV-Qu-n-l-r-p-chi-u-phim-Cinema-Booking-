@@ -7,10 +7,11 @@ public interface IMovieRepository {
  Task<bool> Retire(Guid id);Task<IReadOnlyList<Genre>> Genres();Task<Genre> AddGenre(string name);
 }
 public sealed class MovieRepository(PostgresDatabase db):IMovieRepository {
- const string SelectMovie="SELECT p.ma AS Id,p.ten_phim AS Title,p.mo_ta AS Description,p.thoi_luong_phut AS DurationMinutes,p.phan_loai_do_tuoi AS Rating,ARRAY(SELECT t.ma_the_loai FROM the_loai_phim t WHERE t.ma_phim=p.ma ORDER BY t.ma_the_loai) AS GenreIds,p.trang_thai AS Status FROM phim p";
+ const string SelectMovie="SELECT p.ma AS Id,p.ten_phim AS Title,p.mo_ta AS Description,p.thoi_luong_phut AS DurationMinutes,p.phan_loai_do_tuoi AS Rating,to_json(ARRAY(SELECT t.ma_the_loai FROM the_loai_phim t WHERE t.ma_phim=p.ma ORDER BY t.ma_the_loai))::text AS GenreJson,p.trang_thai AS Status FROM phim p";
+ record MovieRow(Guid Id,string Title,string Description,int DurationMinutes,string Rating,string GenreJson,string Status){public Movie AsMovie()=>new(Id,Title,Description,DurationMinutes,Rating,System.Text.Json.JsonSerializer.Deserialize<Guid[]>(GenreJson)??[],Status);}
  async Task<NpgsqlConnection> Open()=>db.Configured?await db.OpenAsync():throw new BusinessException(503,"DATABASE_NOT_CONFIGURED","Chưa cấu hình cơ sở dữ liệu phim.");
- public async Task<IReadOnlyList<Movie>> List(){await using var c=await Open();return (await c.QueryAsync<Movie>(SelectMovie+" WHERE p.trang_thai='ACTIVE' ORDER BY p.ten_phim,p.ma")).AsList();}
- public async Task<Movie?> Find(Guid id){await using var c=await Open();return await c.QuerySingleOrDefaultAsync<Movie>(SelectMovie+" WHERE p.ma=@id AND p.trang_thai='ACTIVE'",new{id});}
+ public async Task<IReadOnlyList<Movie>> List(){await using var c=await Open();return (await c.QueryAsync<MovieRow>(SelectMovie+" WHERE p.trang_thai='ACTIVE' ORDER BY p.ten_phim,p.ma")).Select(x=>x.AsMovie()).ToArray();}
+ public async Task<Movie?> Find(Guid id){await using var c=await Open();return (await c.QuerySingleOrDefaultAsync<MovieRow>(SelectMovie+" WHERE p.ma=@id AND p.trang_thai='ACTIVE'",new{id}))?.AsMovie();}
  public async Task<Movie> Save(Guid? id,MovieInput input){
   await using var c=await Open();await using var tx=await c.BeginTransactionAsync();
   var genres=input.GenreIds!;var count=await c.ExecuteScalarAsync<long>("SELECT count(*) FROM the_loai WHERE ma=ANY(@genres)",new{genres},tx);
@@ -22,7 +23,7 @@ public sealed class MovieRepository(PostgresDatabase db):IMovieRepository {
   if(rows==0)throw new BusinessException(404,"MOVIE_NOT_FOUND","Không tìm thấy phim.");
   await c.ExecuteAsync("DELETE FROM the_loai_phim WHERE ma_phim=@key",new{key},tx);
   await c.ExecuteAsync("INSERT INTO the_loai_phim(ma_phim,ma_the_loai) SELECT @key,unnest(@genres)",new{key,genres},tx);
-  var movie=await c.QuerySingleAsync<Movie>(SelectMovie+" WHERE p.ma=@key",new{key},tx);
+  var movie=(await c.QuerySingleAsync<MovieRow>(SelectMovie+" WHERE p.ma=@key",new{key},tx)).AsMovie();
   await tx.CommitAsync();return movie;
  }
  public async Task<bool> Retire(Guid id){await using var c=await Open();return await c.ExecuteAsync("UPDATE phim SET trang_thai='RETIRED',phien_ban=phien_ban+1,cap_nhat_luc=now() WHERE ma=@id AND trang_thai='ACTIVE'",new{id})==1;}
