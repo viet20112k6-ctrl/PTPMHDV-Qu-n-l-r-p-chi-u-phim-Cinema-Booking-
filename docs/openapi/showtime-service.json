@@ -3,7 +3,7 @@
   "info": {
     "title": "Cinema Booking showtime-service",
     "version": "1.0.0",
-    "description": "Design contract Sprint 1, not proof of implementation."
+    "description": "Triển khai mục 3.4; lịch chiếu lấy thời lượng phim và định dạng phòng từ dịch vụ danh mục. Giá theo múi giờ Việt Nam; chưa thử PostgreSQL thật."
   },
   "servers": [
     {
