@@ -1,5 +1,6 @@
 -- Cơ sở dữ liệu: csdl_phim. Không chứa thông tin đăng nhập hoặc dữ liệu khách hàng thật.
 CREATE TABLE IF NOT EXISTS the_loai(ma uuid PRIMARY KEY DEFAULT gen_random_uuid(), ten text NOT NULL UNIQUE);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_the_loai_ten_khong_phan_biet ON the_loai(lower(ten));
 CREATE TABLE IF NOT EXISTS phim(ma uuid PRIMARY KEY DEFAULT gen_random_uuid(), ten_phim text NOT NULL, mo_ta text NOT NULL DEFAULT '',
  thoi_luong_phut integer NOT NULL CHECK(thoi_luong_phut BETWEEN 30 AND 400), phan_loai_do_tuoi text NOT NULL, ngay_cong_chieu date,
  duong_dan_poster text, trang_thai text NOT NULL DEFAULT 'ACTIVE' CHECK(trang_thai IN ('ACTIVE','HIDDEN','RETIRED')),

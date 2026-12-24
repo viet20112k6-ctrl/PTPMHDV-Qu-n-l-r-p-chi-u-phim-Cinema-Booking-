@@ -3,7 +3,7 @@
   "info": {
     "title": "Cinema Booking movie-service",
     "version": "1.0.0",
-    "description": "Design contract Sprint 1, not proof of implementation."
+    "description": "Triển khai mục 3.2. GET trả phim ACTIVE; DELETE chuyển RETIRED, bảo toàn định danh và lịch sử. PostgreSQL cần kiểm thử tích hợp."
   },
   "servers": [
     {

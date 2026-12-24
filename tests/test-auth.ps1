@@ -1,27 +1,29 @@
-param([switch]$RealDatabase)
+param([switch]$RealDatabase,[switch]$IncludeMovies)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new()
 $root=Split-Path $PSScriptRoot -Parent
 function Get-Port {$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);$l.Start();try{return $l.LocalEndpoint.Port}finally{$l.Stop()}}
-$ap=Get-Port;$gp=Get-Port;$fp=Get-Port
-$auth="http://127.0.0.1:$ap";$gateway="http://127.0.0.1:$gp";$front="http://127.0.0.1:$fp"
+$ap=Get-Port;$gp=Get-Port;$fp=Get-Port;$mp=Get-Port
+$auth="http://127.0.0.1:$ap";$gateway="http://127.0.0.1:$gp";$front="http://127.0.0.1:$fp";$movie="http://127.0.0.1:$mp"
 $env:ASPNETCORE_ENVIRONMENT='Development'
 $env:Secrets__Jwt=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
 $env:Service__Name='auth'
 $env:Service__RequireDatabase=if($RealDatabase){'true'}else{'false'}
 $env:Auth__UseMemoryForTests=if($RealDatabase){'false'}else{'true'}
 # RealDatabase only accepts explicit isolated DB configuration; never run against user data.
+if($RealDatabase -and $IncludeMovies -and (!$env:MovieTestConnectionString -or $env:MovieTestConnectionString -notmatch 'Database=csdl_phim_test(?:;|$)')){throw 'Cần MovieTestConnectionString cho CSDL riêng csdl_phim_test.'}
 if($RealDatabase -and (!$env:ConnectionStrings__ServiceDb -or $env:ConnectionStrings__ServiceDb -notmatch 'Database=csdl_xac_thuc_test(?:;|$)')){throw 'Cần CSDL thử nghiệm csdl_xac_thuc_test riêng đã khởi tạo schema.'}
 $tag=[Guid]::NewGuid().ToString('N')
 $env:Auth__BootstrapAdminEmail="admin-$tag@example.test"
 $env:Auth__BootstrapAdminPassword=[Guid]::NewGuid().ToString('N')
 $env:ReverseProxy__Clusters__auth__Destinations__default__Address="$auth/"
 $env:ReverseProxy__Clusters__frontend__Destinations__default__Address="$front/"
+$env:ReverseProxy__Clusters__movie__Destinations__default__Address="$movie/"
 $procs=@();$passed=0
-function Start-App($folder,$dll,$url){
+function Start-App($folder,$dll,$url,$suffix=""){
  $dir=Join-Path $root "RapChieuPhim\$folder"
  $env:ASPNETCORE_URLS=$url
- $p=Start-Process dotnet -ArgumentList @("$dir\bin\Debug\net10.0\$dll") -WorkingDirectory $dir -WindowStyle Hidden -PassThru -RedirectStandardOutput "$PSScriptRoot\test-$folder.stdout.log" -RedirectStandardError "$PSScriptRoot\test-$folder.stderr.log"
+ $p=Start-Process dotnet -ArgumentList @("$dir\bin\Debug\net10.0\$dll") -WorkingDirectory $dir -WindowStyle Hidden -PassThru -RedirectStandardOutput "$PSScriptRoot\test-$folder$suffix.stdout.log" -RedirectStandardError "$PSScriptRoot\test-$folder$suffix.stderr.log"
  return $p
 }
 function Wait-Ready($url){for($i=0;$i -lt 40;$i++){try{$r=Invoke-WebRequest $url -TimeoutSec 2 -SkipHttpErrorCheck;if($r.StatusCode -eq 200){return}}catch{};Start-Sleep -Milliseconds 500};throw "Không khởi động: $url"}
@@ -36,6 +38,7 @@ function Call($method,$path,$expected,$body=$null,$token=$null,$base=$gateway){
 }
 try{
  $procs+=Start-App 'CinemaAPI' 'Clime.dll' $auth
+ if($IncludeMovies){$env:Service__Name="movie";$env:Movie__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:MovieTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $movie ".movie";Wait-Ready "$movie/health"}
  $procs+=Start-App 'RapChieuPhim' 'RapChieuPhim.dll' $front
  $procs+=Start-App 'Gateway' 'Gateway.dll' $gateway
  Wait-Ready "$auth/health";Wait-Ready "$front/health";Wait-Ready "$gateway/gateway-health"
@@ -69,6 +72,37 @@ try{
  Call POST '/api/v1/auth/refresh' 401 @{refreshToken=$n.refreshToken}|Out-Null
  Call GET '/' 200|Out-Null
  Call GET '/auth.js' 200|Out-Null
+ if($IncludeMovies){
+  Call GET '/api/v1/movies' 200|Out-Null
+  Call GET '/api/v1/genres' 200|Out-Null
+  Call POST '/api/v1/genres' 401 @{name='Test'}|Out-Null
+  Call POST '/api/v1/genres' 403 @{name='Test'} $s.accessToken|Out-Null
+  Call POST '/api/v1/genres' 403 @{name='Test'} $worker.accessToken $movie|Out-Null
+  $g=Call POST '/api/v1/genres' 200 @{name="Action-$tag"} $admin.accessToken
+  $g2=Call POST '/api/v1/genres' 200 @{name="Comedy-$tag"} $admin.accessToken
+  Call POST '/api/v1/genres' 409 @{name=("ACTION-$tag")} $admin.accessToken|Out-Null
+  Call POST '/api/v1/genres' 400 @{name=' '} $admin.accessToken|Out-Null
+  $payload=@{title="Phim thử $tag";description='Kiểm thử';durationMinutes=120;rating='T13';genreIds=@($g.id)}
+  Call POST '/api/v1/movies' 403 $payload $worker.accessToken|Out-Null
+  $bad=$payload.Clone();$bad.durationMinutes=20;Call POST '/api/v1/movies' 400 $bad $admin.accessToken|Out-Null
+  $bad=$payload.Clone();$bad.genreIds=@([Guid]::NewGuid().ToString());Call POST '/api/v1/movies' 400 $bad $admin.accessToken|Out-Null
+  $m=Call POST '/api/v1/movies' 200 $payload $admin.accessToken
+  if($m.title -ne $payload.title -or $m.genreIds[0] -ne $g.id){throw 'Không lưu đúng phim.'}
+  $path="/api/v1/movies/$($m.id)"
+  Call GET $path 200|Out-Null
+  $payload.title="Phim cập nhật $tag";$payload.genreIds=@($g.id,$g2.id)
+  Call PUT $path 403 $payload $s.accessToken|Out-Null
+  $updated=Call PUT $path 200 $payload $admin.accessToken
+  if($updated.title -ne $payload.title -or $updated.genreIds.Count -ne 2){throw 'Sửa phim không chính xác.'}
+  Call DELETE $path 403 $null $worker.accessToken|Out-Null
+  Call DELETE $path 403 $null $worker.accessToken $movie|Out-Null
+  Call DELETE $path 204 $null $admin.accessToken|Out-Null
+  Call GET $path 404|Out-Null
+  Call DELETE $path 404 $null $admin.accessToken|Out-Null
+  $all=Call GET '/api/v1/movies' 200
+  if($all|Where-Object id -eq $m.id){throw 'Phim đã ngừng chiếu vẫn hiện công khai.'}
+  Call GET '/movie.js' 200|Out-Null
+ }
  Write-Host "PASSED $passed HTTP checks. Storage: $(if($RealDatabase){'isolated PostgreSQL'}else{'test memory only'})."
 }finally{
  foreach($p in $procs){if(!$p.HasExited){Stop-Process -Id $p.Id -ErrorAction SilentlyContinue}}
