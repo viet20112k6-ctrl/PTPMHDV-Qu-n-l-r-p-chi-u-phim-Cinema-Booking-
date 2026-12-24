@@ -1,5 +1,6 @@
-param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice,[switch]$IncludeTickets,[switch]$IncludeCheckin)
+param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest,[switch]$IncludeInvoice,[switch]$IncludeTickets,[switch]$IncludeCheckin,[switch]$IncludeNotifications)
 $ErrorActionPreference='Stop'
+if($IncludeNotifications){$IncludeTickets=$true;if($RealDatabase){throw "Kiểm thử SMTP cục bộ này dùng bridge bộ nhớ."}}
 if($IncludeCheckin){$IncludeTickets=$true}
 if($IncludeTickets){$IncludeInvoice=$true}
 if($IncludeInvoice){$IncludeSaga=$true}
@@ -13,8 +14,8 @@ if($IncludeShowtime){$IncludeCinema=$true;$IncludeMovies=$true}
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new()
 $root=Split-Path $PSScriptRoot -Parent
 function Get-Port {$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);$l.Start();try{return $l.LocalEndpoint.Port}finally{$l.Stop()}}
-$ap=Get-Port;$gp=Get-Port;$fp=Get-Port;$mp=Get-Port;$cp=Get-Port;$sp=Get-Port;$bp=Get-Port;$pp=Get-Port;$tp=Get-Port
-$auth="http://127.0.0.1:$ap";$gateway="http://127.0.0.1:$gp";$front="http://127.0.0.1:$fp";$movie="http://127.0.0.1:$mp";$cinema="http://127.0.0.1:$cp";$showtime="http://127.0.0.1:$sp";$booking="http://127.0.0.1:$bp";$payment="http://127.0.0.1:$pp";$ticket="http://127.0.0.1:$tp"
+$ap=Get-Port;$gp=Get-Port;$fp=Get-Port;$mp=Get-Port;$cp=Get-Port;$sp=Get-Port;$bp=Get-Port;$pp=Get-Port;$tp=Get-Port;$np=Get-Port;$smtpPort=Get-Port
+$auth="http://127.0.0.1:$ap";$gateway="http://127.0.0.1:$gp";$front="http://127.0.0.1:$fp";$movie="http://127.0.0.1:$mp";$cinema="http://127.0.0.1:$cp";$showtime="http://127.0.0.1:$sp";$booking="http://127.0.0.1:$bp";$payment="http://127.0.0.1:$pp";$ticket="http://127.0.0.1:$tp";$notification="http://127.0.0.1:$np"
 $env:ASPNETCORE_ENVIRONMENT='Development'
 $env:Logging__LogLevel__Yarp="Warning";$env:Logging__LogLevel__System__Net__Http__HttpClient="Warning"
 $env:Secrets__Jwt=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
@@ -39,7 +40,7 @@ $env:ReverseProxy__Clusters__cinema__Destinations__default__Address="$cinema/"
 $env:ReverseProxy__Clusters__showtime__Destinations__default__Address="$showtime/"
 $env:Services__Movie="$movie/";$env:Services__Cinema="$cinema/";$env:Services__Showtime="$showtime/"
 $env:ReverseProxy__Clusters__booking__Destinations__default__Address="$booking/"
-$env:ReverseProxy__Clusters__payment__Destinations__default__Address="$payment/";$env:ReverseProxy__Clusters__ticket__Destinations__default__Address="$ticket/";$env:Secrets__TicketQr=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Services__Booking="$booking/";$env:Secrets__PaymentCallback=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Secrets__InternalService=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Secrets__SagaTestBridge=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Saga__UseTestBridge=if($IncludeSaga -and !$RealDatabase){"true"}else{"false"}
+$env:ReverseProxy__Clusters__payment__Destinations__default__Address="$payment/";$env:ReverseProxy__Clusters__ticket__Destinations__default__Address="$ticket/";$env:ReverseProxy__Clusters__notification__Destinations__default__Address="$notification/";$env:Services__Auth="$auth/";$env:Services__Ticket="$ticket/";$env:Secrets__TicketQr=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Services__Booking="$booking/";$env:Secrets__PaymentCallback=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Secrets__InternalService=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Secrets__SagaTestBridge=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Saga__UseTestBridge=if($IncludeSaga -and !$RealDatabase){"true"}else{"false"}
 $procs=@();$passed=0
 function Start-App($folder,$dll,$url,$suffix=""){
  $dir=Join-Path $root "RapChieuPhim\$folder"
@@ -68,6 +69,14 @@ try{
  if($IncludeBooking){$env:Service__Name="booking";$env:Booking__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};$env:Booking__TestHoldSeconds=if($SagaExpiryTest){"6"}elseif($ShortHoldTest){"3"}else{"600"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:BookingTestConnectionString;$env:Redis__Connection=$env:BookingTestRedis};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $booking ".booking";Wait-Ready "$booking/health"}
  if($IncludePayment){$env:Service__Name="payment";$env:Payment__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:PaymentTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $payment ".payment";Wait-Ready "$payment/health"}
  if($IncludeTickets){$env:Service__Name="ticket";$env:Ticket__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:TicketTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $ticket ".ticket";Wait-Ready "$ticket/health"}
+ if($IncludeNotifications){
+  $smtpDir=Join-Path $root (".local-backup\sprint-6.3\smtp-"+$tag)
+  $smtpProc=Start-Process pwsh -ArgumentList @('-NoProfile','-File',(Join-Path $PSScriptRoot 'smtp-sink.ps1'),'-Port',$smtpPort,'-OutputDir',$smtpDir,'-FailFirst') -WindowStyle Hidden -PassThru
+  $procs+=$smtpProc
+  for($i=0;$i -lt 20 -and !(Test-Path (Join-Path $smtpDir 'ready.txt'));$i++){Start-Sleep -Milliseconds 250};if(!(Test-Path (Join-Path $smtpDir 'ready.txt'))){throw 'SMTP sink chưa sẵn sàng.'}
+  $env:Service__Name="notification";$env:Notification__UseMemoryForTests="true";$env:Smtp__Enabled="true";$env:Smtp__Host="127.0.0.1";$env:Smtp__Port="$smtpPort";$env:Smtp__From="cinema@cinema.example"
+  $procs+=Start-App 'CinemaAPI' 'Clime.dll' $notification ".notification";Wait-Ready "$notification/health"
+ }
  $procs+=Start-App 'RapChieuPhim' 'RapChieuPhim.dll' $front
  $procs+=Start-App 'Gateway' 'Gateway.dll' $gateway
  Wait-Ready "$auth/health";Wait-Ready "$front/health";Wait-Ready "$gateway/gateway-health"
@@ -477,6 +486,24 @@ try{
   $earlySeat=(Call GET "/api/v1/auditoriums/$($earlyRoom.id)/seats" 200|Where-Object seatType -eq 'STANDARD'|Select-Object -First 1)
   $cutoff=Call POST '/api/v1/showtimes' 200 @{movieId=$film.id;auditoriumId=$earlyRoom.id;startsAt=[DateTimeOffset]::UtcNow.AddMinutes(20).ToString('o');basePrice=80000;format='2D'} $admin.accessToken
   Call POST '/api/v1/bookings/hold' 409 @{showtimeId=$cutoff.id;seatIds=@($earlySeat.id);channel='ONLINE'} $s.accessToken $gateway 'online-cutoff'|Out-Null
+ }
+ if($IncludeNotifications){
+  Call GET '/api/v1/notifications' 403 $null $s.accessToken|Out-Null
+  Call GET '/api/v1/notifications' 200 $null $admin.accessToken|Out-Null
+  Call GET "/internal/users/$($s.user.id)" 403 $null $null $auth|Out-Null
+  Call GET "/internal/tickets/$($rows[0].id)/pdf" 403 $null $null $ticket|Out-Null
+  $e1=@(Events $ticket 'ticket.issued' $held2.id);$e2=@(Events $ticket 'ticket.issued' $counterHold.id)
+  Deliver $notification $e1[0];Deliver $notification $e1[0];Deliver $notification $e2[0];Deliver $notification $e2[0]
+  $jobs=@()
+  for($i=0;$i -lt 30;$i++){$response=Invoke-WebRequest "$gateway/api/v1/notifications" -Headers @{Authorization="Bearer $($admin.accessToken)"} -SkipHttpErrorCheck;$jobs=@($response.Content|ConvertFrom-Json);if($jobs.Count -eq 2 -and @($jobs|Where-Object status -ne 'SENT').Count -eq 0){break};Start-Sleep -Milliseconds 500}
+  if($jobs.Count -ne 2 -or @($jobs|Where-Object status -ne 'SENT').Count -ne 0 -or ($jobs|Measure-Object attempts -Sum).Sum -lt 3){throw 'SMTP không gửi thành công sau retry hoặc job bị lặp.'}
+  $script:passed++;Write-Host 'PASS SMTP retry + two SENT jobs, one transient failure'
+  $files=@(Get-ChildItem -LiteralPath $smtpDir -Filter 'mail-*.eml')
+  if($files.Count -ne 2){throw "Nhận $($files.Count) thư thay vì đúng 2."}
+  $mime=@($files|ForEach-Object {Get-Content -LiteralPath $_.FullName -Raw})
+  foreach($m in $mime){if($m -notmatch 'application/pdf' -or $m -notmatch 'image/png' -or $m -notmatch 'JVBERi0xLjQ' -or $m -notmatch 'iVBORw0KGgo'){throw 'Thiếu đính kèm QR/PDF.'}}
+  if(-not ($mime|Where-Object {$_ -match [regex]::Escape($customer.email)}) -or -not ($mime|Where-Object {$_ -match [regex]::Escape($workerInput.email)})){throw 'Email không đúng chủ vé.'}
+  $script:passed++;Write-Host 'PASS SMTP MIME includes PDF and PNG for both synthetic recipients, no duplicates'
  }
  Write-Host "PASSED $passed HTTP checks. Storage: $(if($RealDatabase){'isolated PostgreSQL'}else{'test memory only'})."
 }finally{

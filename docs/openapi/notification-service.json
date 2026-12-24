@@ -3,7 +3,7 @@
   "info": {
     "title": "Cinema Booking notification-service",
     "version": "1.0.0",
-    "description": "Design contract Sprint 1, not proof of implementation."
+    "description": "Mục 6.3: gửi vé QR/PDF qua SMTP demo; ADMIN xem trạng thái công việc, không trả email người nhận."
   },
   "servers": [
     {
