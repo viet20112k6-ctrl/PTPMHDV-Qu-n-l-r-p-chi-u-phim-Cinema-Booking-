@@ -26,7 +26,7 @@ services:
       - ./database:/schemas:ro
     ports: ["127.0.0.1:5433:5432"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U cinema -d report_db"]
+      test: ["CMD-SHELL", "pg_isready -U cinema -d csdl_bao_cao"]
       interval: 5s
       timeout: 3s
       retries: 40
@@ -62,63 +62,63 @@ services:
     environment:
       <<: *service-env
       Service__Name: auth
-      ConnectionStrings__ServiceDb: Host=postgres;Database=auth_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__ServiceDb: Host=postgres;Database=csdl_xac_thuc;Username=cinema;Password=${POSTGRES_PASSWORD}
     ports: ["127.0.0.1:5101:8080"]
   movie:
     <<: *service
     environment:
       <<: *service-env
       Service__Name: movie
-      ConnectionStrings__ServiceDb: Host=postgres;Database=movie_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__ServiceDb: Host=postgres;Database=csdl_phim;Username=cinema;Password=${POSTGRES_PASSWORD}
     ports: ["127.0.0.1:5102:8080"]
   cinema:
     <<: *service
     environment:
       <<: *service-env
       Service__Name: cinema
-      ConnectionStrings__ServiceDb: Host=postgres;Database=cinema_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__ServiceDb: Host=postgres;Database=csdl_rap;Username=cinema;Password=${POSTGRES_PASSWORD}
     ports: ["127.0.0.1:5103:8080"]
   showtime:
     <<: *service
     environment:
       <<: *service-env
       Service__Name: showtime
-      ConnectionStrings__ServiceDb: Host=postgres;Database=showtime_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__ServiceDb: Host=postgres;Database=csdl_suat_chieu;Username=cinema;Password=${POSTGRES_PASSWORD}
     ports: ["127.0.0.1:5104:8080"]
   booking:
     <<: *service
     environment:
       <<: *service-env
       Service__Name: booking
-      ConnectionStrings__ServiceDb: Host=postgres;Database=booking_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__ServiceDb: Host=postgres;Database=csdl_dat_ve;Username=cinema;Password=${POSTGRES_PASSWORD}
     ports: ["127.0.0.1:5105:8080"]
   payment:
     <<: *service
     environment:
       <<: *service-env
       Service__Name: payment
-      ConnectionStrings__ServiceDb: Host=postgres;Database=payment_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__ServiceDb: Host=postgres;Database=csdl_thanh_toan;Username=cinema;Password=${POSTGRES_PASSWORD}
     ports: ["127.0.0.1:5106:8080"]
   ticket:
     <<: *service
     environment:
       <<: *service-env
       Service__Name: ticket
-      ConnectionStrings__ServiceDb: Host=postgres;Database=ticket_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__ServiceDb: Host=postgres;Database=csdl_ve;Username=cinema;Password=${POSTGRES_PASSWORD}
     ports: ["127.0.0.1:5107:8080"]
   notification:
     <<: *service
     environment:
       <<: *service-env
       Service__Name: notification
-      ConnectionStrings__ServiceDb: Host=postgres;Database=notification_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__ServiceDb: Host=postgres;Database=csdl_thong_bao;Username=cinema;Password=${POSTGRES_PASSWORD}
     ports: ["127.0.0.1:5108:8080"]
   report:
     <<: *service
     environment:
       <<: *service-env
       Service__Name: report
-      ConnectionStrings__ServiceDb: Host=postgres;Database=report_db;Username=cinema;Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__ServiceDb: Host=postgres;Database=csdl_bao_cao;Username=cinema;Password=${POSTGRES_PASSWORD}
     ports: ["127.0.0.1:5109:8080"]
   frontend:
     build:

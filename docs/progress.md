@@ -7,7 +7,7 @@
 ### 1. Phân tích và thiết kế
 - [x] **1.1 Đặc tả yêu cầu và ca sử dụng:** quản trị viên, nhân viên bán vé, khách hàng; quy tắc và tiêu chí nghiệm thu.
 - [x] **1.2 Kiến trúc hệ thống:** phân chia 9 dịch vụ, chọn C#/.NET và vẽ sơ đồ kiến trúc.
-- [x] **1.3 Thiết kế cơ sở dữ liệu:** sơ đồ ERD và cấu trúc 9 cơ sở dữ liệu PostgreSQL; chưa chạy lệnh tạo bảng trên máy chủ thật.
+- [x] **1.3 Thiết kế cơ sở dữ liệu:** sơ đồ ERD và cấu trúc 9 cơ sở dữ liệu PostgreSQL (tên bảng, cột, khóa và liên kết đã Việt hóa); chưa chạy lệnh tạo bảng trên máy chủ thật.
 - [x] **1.4 Thiết kế luồng đặt vé:** sơ đồ tuần tự, thanh toán, soát vé, hoàn/đổi vé và cơ chế khóa ghế.
 
 ### 2. Hạ tầng và giao diện dữ liệu mẫu
