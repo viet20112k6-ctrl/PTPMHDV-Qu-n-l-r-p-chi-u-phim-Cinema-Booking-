@@ -1,0 +1,10 @@
+**/bin
+**/obj
+**/.vs
+**/.local-backup
+**/Data
+**/verification
+.env
+.git
+*.docx
+*.xlsx
