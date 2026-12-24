@@ -41,7 +41,7 @@
 ### 6. Phát hành và soát vé
 - [ ] **6.1 Tạo vé:** mã QR có chữ ký HMAC, in vé PDF.
 - [ ] **6.2 Soát vé:** 90%: kiểm tra QR HMAC, đúng rạp, 30 phút trước chiếu tới kết thúc; UPDATE trạng thái nguyên tử và nhật ký soát duy nhất, nối giao diện máy đọc QR/camera. 220/220 kiểm tra đạt, hai lượt quét đồng thời chỉ một thành công. Chưa thử PostgreSQL/Kafka thật và camera vật lý.
-- [ ] **6.3 Gửi vé:** email chứa QR và PDF.
+- [ ] **6.3 Gửi vé:** 90%: consumer ticket.issued, hàng đợi chống lặp, SMTP demo MailHog, gửi QR/PDF tới email chủ vé, retry và trạng thái ADMIN. Kiểm thử SMTP loopback đạt 2 email thử đúng người nhận, một lỗi tạm thời tự retry, không gửi lặp; 210/210 kiểm tra. Chưa thử Kafka/PostgreSQL/MailHog Docker thật.
 
 ### 7. Hoàn và đổi vé
 - [ ] **7.1 Hoàn vé:** chính sách cấu hình được, hoàn tiền.

@@ -124,6 +124,12 @@ services:
     environment:
       <<: *service-env
       Service__Name: notification
+      Services__Auth: http://auth:8080/
+      Services__Ticket: http://ticket:8080/
+      Smtp__Enabled: "true"
+      Smtp__Host: mailhog
+      Smtp__Port: "1025"
+      Smtp__From: cinema@cinema.example
       ConnectionStrings__ServiceDb: Host=postgres;Database=csdl_thong_bao;Username=cinema;Password=${POSTGRES_PASSWORD}
     ports: ["127.0.0.1:5108:8080"]
   report:

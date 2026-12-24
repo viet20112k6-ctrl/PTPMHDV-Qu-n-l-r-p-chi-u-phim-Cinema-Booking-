@@ -44,6 +44,7 @@ public sealed class AuthEndpoints(IAuthRepository repo, IConfiguration config) {
   auth.MapPost("/login",async(LoginRequest r,AuthEndpoints a)=>Results.Ok(await a.Login(r)));
   auth.MapPost("/refresh",async(RefreshRequest r,AuthEndpoints a)=>Results.Ok(await a.Refresh(r)));
   auth.MapPost("/logout",async(RefreshRequest r,ClaimsPrincipal principal,AuthEndpoints a)=>{await a.Logout(r,principal);return Results.NoContent();}).RequireAuthorization();
+  app.MapGet("/internal/users/{id:guid}",async(Guid id,HttpContext ctx,IAuthRepository r)=>{if(!SagaDispatcher.VerifySecret(app.Configuration["Secrets:InternalService"],ctx.Request.Headers["X-Cinema-Internal"]))return Results.StatusCode(403);var u=await r.Find(id);return u is null?Results.NotFound():Results.Ok(new TicketRecipient(u.Email,u.FullName));});
   var users=app.MapGroup("/api/v1/users").RequireAuthorization();
   users.MapGet("/me",async(ClaimsPrincipal p,AuthEndpoints a)=>Results.Ok(await a.Current(p)));
   users.MapGet("",async(ClaimsPrincipal p,AuthEndpoints a)=>{await a.CheckAdmin(p);return Results.Ok(await a.repository.List());}).RequireAuthorization(p=>p.RequireRole("ADMIN"));
