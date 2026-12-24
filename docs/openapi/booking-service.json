@@ -577,6 +577,60 @@
           }
         }
       }
+    },
+    "/showtimes/{id}/seat-stream": {
+      "get": {
+        "security": [],
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "required": true,
+            "name": "id"
+          }
+        ],
+        "x-required-role": "PUBLIC",
+        "responses": {
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "101": {
+            "description": "WebSocket upgrade; gửi snapshot và khi trạng thái đổi"
+          }
+        },
+        "summary": "Luồng WebSocket trạng thái ghế chỉ đọc",
+        "operationId": "get__showtimes__id__seat_stream",
+        "x-websocket-message": {
+          "properties": {
+            "showtimeId": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "seats": {
+              "items": {
+                "$ref": "#/components/schemas/SeatState"
+              },
+              "type": "array"
+            },
+            "type": {
+              "enum": [
+                "seat-state"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      }
     }
   },
   "components": {

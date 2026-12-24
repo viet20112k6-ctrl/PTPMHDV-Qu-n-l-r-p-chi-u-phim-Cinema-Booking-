@@ -247,6 +247,29 @@ try{
    $winnerToken=if($responses[0].StatusCode -eq 'OK'){$s.accessToken}else{$admin.accessToken}
    Call DELETE "/api/v1/bookings/$winnerId/hold" 204 $null $winnerToken|Out-Null
   }finally{foreach($req in $requests){$req.Dispose()};$client.Dispose()}
+  $streamPath="/api/v1/showtimes/$($bookable.id)/seat-stream"
+  Call GET $streamPath 400|Out-Null
+  $ws=[Net.WebSockets.ClientWebSocket]::new()
+  function Read-SeatStream($socket){
+   $ct=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(8));$ms=[IO.MemoryStream]::new()
+   try{do{$buffer=[byte[]]::new(8192);$segment=[ArraySegment[byte]]::new($buffer);$result=$socket.ReceiveAsync($segment,$ct.Token).GetAwaiter().GetResult();if($result.MessageType -eq [Net.WebSockets.WebSocketMessageType]::Close){throw 'WebSocket đã đóng.'};$ms.Write($buffer,0,$result.Count)}while(!$result.EndOfMessage);return [Text.Encoding]::UTF8.GetString($ms.ToArray())|ConvertFrom-Json}finally{$ct.Dispose();$ms.Dispose()}
+  }
+  try{
+   $uri=[Uri]($gateway.Replace('http://','ws://')+$streamPath)
+   $ct=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(8));try{$ws.ConnectAsync($uri,$ct.Token).GetAwaiter().GetResult()|Out-Null}finally{$ct.Dispose()}
+   $snapshot=Read-SeatStream $ws
+   if($snapshot.type -ne 'seat-state' -or $snapshot.showtimeId -ne $bookable.id -or $snapshot.seats.Count -ne 8){throw 'Snapshot WebSocket không hợp lệ.'}
+   $script:passed++;Write-Host 'PASS WebSocket initial snapshot through Gateway'
+   $targetSeat=$standard[0].seatId
+   $wsInput=@{showtimeId=$bookable.id;seatIds=@($targetSeat);channel='ONLINE'}
+   $wsHold=Call POST '/api/v1/bookings/hold' 200 $wsInput $s.accessToken $gateway 'ws-hold'
+   $message=Read-SeatStream $ws;if(($message.seats|Where-Object seatId -eq $targetSeat).status -ne 'HELD'){throw 'WebSocket không nhận trạng thái đã giữ.'}
+   $script:passed++;Write-Host 'PASS WebSocket HELD update'
+   Call DELETE "/api/v1/bookings/$($wsHold.id)/hold" 204 $null $s.accessToken|Out-Null
+   $message=Read-SeatStream $ws;if(($message.seats|Where-Object seatId -eq $targetSeat).status -ne 'AVAILABLE'){throw 'WebSocket không nhận trạng thái nhả.'}
+   $script:passed++;Write-Host 'PASS WebSocket AVAILABLE update'
+   $ct=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(5));try{$ws.CloseAsync([Net.WebSockets.WebSocketCloseStatus]::NormalClosure,'done',$ct.Token).GetAwaiter().GetResult()|Out-Null}finally{$ct.Dispose()}
+  }finally{$ws.Dispose()}
   Call GET '/booking.js' 200|Out-Null
  }
  if($ShortHoldTest){

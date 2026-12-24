@@ -1,14 +1,29 @@
 "use strict";
 window.CinemaRealBooking=(()=>{
+ let stream=null,reconnect=null,streamGeneration=0;
+ function stopStream(){streamGeneration++;if(reconnect){clearTimeout(reconnect);reconnect=null}if(stream){stream.onclose=null;stream.onerror=null;stream.close();stream=null}}
  const get=async path=>{const r=await fetch("/api/v1"+path);if(!r.ok)throw Error("Không tải được sơ đồ ghế ("+r.status+").");return r.json()};
  async function seats(showId,counter=false){
-  try{const all=await get("/showtimes/"+showId+"/seat-map");if(!route().startsWith("real-seat/"+showId))return;
+  try{let all=await get("/showtimes/"+showId+"/seat-map");if(!route().startsWith("real-seat/"+showId))return;
    const selected=new Set();let lastSelection="",key="";
-   target.innerHTML=title("Chọn ghế thật","Giữ 10 phút; tối đa 8 ghế, ghế đôi chọn theo cặp.")+'<div class="split"><div class="panel"><div class="screen">MÀN HÌNH</div><div class="legend"><span class="seat">Thường</span><span class="seat vip">VIP</span><span class="seat couple">Đôi</span><span class="seat held">Đã giữ/bán</span></div><div class="seat-wrap"><div class="seat-grid" id="realSeatGrid"></div></div></div><aside class="panel"><p id="realChosen">Chưa chọn ghế</p><p id="realTotal" class="metric">0 ₫</p><button id="realHold" disabled>Giữ ghế thật</button></aside></div>';
+   target.innerHTML=title("Chọn ghế thật","Giữ 10 phút; tối đa 8 ghế, ghế đôi chọn theo cặp.")+'<div class="split"><div class="panel"><p id="liveState" class="muted" aria-live="polite">Đang kết nối cập nhật ghế...</p><div class="screen">MÀN HÌNH</div><div class="legend"><span class="seat">Thường</span><span class="seat vip">VIP</span><span class="seat couple">Đôi</span><span class="seat held">Đã giữ/bán</span></div><div class="seat-wrap"><div class="seat-grid" id="realSeatGrid"></div></div></div><aside class="panel"><p id="realChosen">Chưa chọn ghế</p><p id="realTotal" class="metric">0 ₫</p><button id="realHold" disabled>Giữ ghế thật</button></aside></div>';
    const grid=$("#realSeatGrid"),button=$("#realHold");grid.style.gridTemplateColumns="repeat("+Math.max(1,...all.map(s=>s.column))+",minmax(35px,1fr))";
    function redraw(){grid.innerHTML=all.map(s=>'<button class="seat '+esc(s.type.toLowerCase())+' '+esc(s.status.toLowerCase())+' '+(selected.has(s.seatId)?"selected":"")+'" data-seat="'+s.seatId+'" style="grid-column:'+s.column+';grid-row:'+s.row+'" '+(s.status!=="AVAILABLE"?"disabled":"")+' title="'+esc(money(s.price))+'">'+esc(s.label)+'</button>').join("");const chosen=all.filter(s=>selected.has(s.seatId));$("#realChosen").textContent=chosen.map(s=>s.label).join(", ")||"Chưa chọn ghế";$("#realTotal").textContent=money(chosen.reduce((sum,s)=>sum+s.price,0));button.disabled=!chosen.length;
     grid.querySelectorAll("[data-seat]").forEach(b=>b.onclick=()=>{const s=all.find(x=>x.seatId===b.dataset.seat);const group=s.type==="COUPLE"?all.filter(x=>x.pairId===s.pairId):[s];if(group.some(x=>x.status!=="AVAILABLE"))return notify("Ghế đôi không còn đủ cặp.",true);if(selected.has(s.seatId))group.forEach(x=>selected.delete(x.seatId));else if(selected.size+group.filter(x=>!selected.has(x.seatId)).length<=8)group.forEach(x=>selected.add(x.seatId));else return notify("Tối đa 8 ghế.",true);redraw()})
    }redraw();
+   const generation=++streamGeneration;let delay=1000;
+   function connect(){if(generation!==streamGeneration||!route().startsWith("real-seat/"+showId))return;
+    const protocol=location.protocol==="https:"?"wss:":"ws:";
+    stream=new WebSocket(protocol+"//"+location.host+"/api/v1/showtimes/"+showId+"/seat-stream");
+    stream.onopen=()=>{delay=1000;const n=$("#liveState");if(n)n.textContent="Đang cập nhật ghế trực tiếp."};
+    stream.onmessage=e=>{if(generation!==streamGeneration)return;try{const message=JSON.parse(e.data);if(message.showtimeId!==showId||message.type!=="seat-state"||!Array.isArray(message.seats))return;
+     const statuses=new Map(message.seats.map(s=>[s.seatId,s.status]));all=all.map(s=>({...s,status:statuses.get(s.seatId)||s.status}));
+     let changed=false;for(const seat of all.filter(s=>selected.has(s.seatId)&&s.status!=="AVAILABLE")){changed=true;selected.delete(seat.seatId);if(seat.pairId)all.filter(x=>x.pairId===seat.pairId).forEach(x=>selected.delete(x.seatId))}
+     redraw();if(changed)notify("Một ghế vừa được người khác giữ, vui lòng chọn lại.",true);
+    }catch{}};
+    stream.onclose=()=>{if(generation!==streamGeneration)return;const n=$("#liveState");if(n)n.textContent="Mất kết nối cập nhật ghế, đang kết nối lại...";reconnect=setTimeout(connect,delay);delay=Math.min(delay*2,10000)};
+    stream.onerror=()=>{const n=$("#liveState");if(n)n.textContent="Đang khôi phục kết nối cập nhật ghế..."};
+   }connect();
    button.onclick=async()=>{button.disabled=true;const ids=[...selected].sort(),digest=ids.join(",");if(digest!==lastSelection){lastSelection=digest;key=crypto.randomUUID()}try{const r=await CinemaAuth.authorized("/bookings/hold","POST",{showtimeId:showId,seatIds:ids,channel:counter?"COUNTER":"ONLINE"},{"Idempotency-Key":key});location.hash="real-checkout/"+r.id}catch(e){notify(e.message,true);button.disabled=false}};
   }catch(e){target.innerHTML=title("Không tải được sơ đồ ghế thật");notify(e.message,true)}
  }
@@ -21,5 +36,5 @@ window.CinemaRealBooking=(()=>{
   }catch(e){target.innerHTML=title("Không tìm thấy đơn");notify(e.message,true)}
  }
  async function list(container){try{const rows=await CinemaAuth.authorized("/bookings/me");if(!container.isConnected)return;container.innerHTML=rows.length?rows.map(b=>'<article class="card"><span class="pill">'+esc(b.status)+'</span><p>Ghế '+esc(b.items.map(i=>i.label).join(", "))+'</p><p>'+money(b.total)+'</p><a class="button secondary" href="#real-checkout/'+b.id+'">Xem đơn thật</a></article>').join(""):'<p>Chưa có đơn thật.</p>'}catch(e){container.textContent=e.message}}
- return {seats,checkout,list};
+ return {seats,checkout,list,stopStream};
 })();
