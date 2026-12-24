@@ -62,6 +62,8 @@ services:
     environment:
       <<: *service-env
       Service__Name: auth
+      Auth__BootstrapAdminEmail: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      Auth__BootstrapAdminPassword: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       ConnectionStrings__ServiceDb: Host=postgres;Database=csdl_xac_thuc;Username=cinema;Password=${POSTGRES_PASSWORD}
     ports: ["127.0.0.1:5101:8080"]
   movie:
@@ -132,6 +134,7 @@ services:
     depends_on: [auth,movie,cinema,showtime,booking,payment,ticket,notification,report,frontend]
     ports: ["127.0.0.1:5090:8080"]
     environment:
+      Secrets__Jwt: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}
       ReverseProxy__Clusters__auth__Destinations__default__Address: http://auth:8080/
       ReverseProxy__Clusters__movie__Destinations__default__Address: http://movie:8080/
       ReverseProxy__Clusters__cinema__Destinations__default__Address: http://cinema:8080/

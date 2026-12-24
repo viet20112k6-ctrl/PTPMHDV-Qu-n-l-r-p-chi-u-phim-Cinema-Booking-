@@ -20,7 +20,7 @@
 ## Giai đoạn 2 (tuần 3–4) — Xác thực, danh mục và đặt vé
 
 ### 3. Xác thực và danh mục
-- [ ] **3.1 Đăng ký, đăng nhập và phân quyền:** JWT, cổng API xác thực, kết nối giao diện.
+- [ ] **3.1 Đăng ký, đăng nhập và phân quyền:** 90%: API đăng ký/đăng nhập, JWT 15 phút, refresh token xoay vòng, đăng xuất, PostgreSQL repository, phân quyền 3 vai trò tại Gateway và dịch vụ, nối giao diện. Build 0 lỗi, 0 cảnh báo; 23 kiểm thử HTTP qua Gateway với kho thử nghiệm bộ nhớ đạt. Chưa kiểm thử PostgreSQL thật và giao diện thao tác trên trình duyệt.
 - [ ] **3.2 Quản lý phim:** thêm, xem, sửa, xóa phim, thể loại, thời lượng, phân loại độ tuổi.
 - [ ] **3.3 Quản lý rạp và phòng chiếu:** mẫu sơ đồ ghế, tạo ghế.
 - [ ] **3.4 Quản lý suất chiếu:** chống trùng giờ, định giá theo giờ và ghế.
