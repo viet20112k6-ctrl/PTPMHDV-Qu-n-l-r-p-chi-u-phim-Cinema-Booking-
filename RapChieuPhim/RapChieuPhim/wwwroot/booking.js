@@ -46,7 +46,7 @@ window.CinemaRealBooking=(()=>{
     const cancel=$("#realCancel");if(cancel)cancel.onclick=async()=>{try{await CinemaAuth.authorized("/bookings/"+id+"/hold","DELETE");await render()}catch(e){notify(e.message,true)}};
    }
    if(r.status==="CONFIRMED"){
-    const box=document.createElement("section");box.className="panel";box.innerHTML="<h3>Hóa đơn</h3><p>Đang tải hóa đơn...</p>";target.append(box);
+    const tickets=document.createElement("section");tickets.className="panel";target.append(tickets);void CinemaTickets.list(tickets,r.id);const box=document.createElement("section");box.className="panel";box.innerHTML="<h3>Hóa đơn</h3><p>Đang tải hóa đơn...</p>";target.append(box);
     try{const inv=await CinemaAuth.authorized("/invoices/by-reservation/"+r.id);if(box.isConnected){box.innerHTML="<h3>Hóa đơn "+esc(inv.id)+"</h3><p>Đơn "+esc(inv.reservationId)+"</p><p>Ngày phát hành "+esc(dt(inv.issuedAt))+"</p><p>Tổng tiền "+money(inv.total)+"</p><button id='printInvoice'>In hóa đơn</button>";box.querySelector("button").onclick=()=>window.print()}}catch(e){if(box.isConnected)box.innerHTML='<h3>Hóa đơn</h3><p>Đang chờ phát hành hóa đơn.</p><button id="reloadInvoice">Kiểm tra lại</button>';box.querySelector("button")?.addEventListener("click",()=>checkout(id))}
    }  }catch(e){target.innerHTML=title("Không tìm thấy đơn");notify(e.message,true)}
  }

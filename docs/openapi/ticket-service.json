@@ -3,7 +3,7 @@
   "info": {
     "title": "Cinema Booking ticket-service",
     "version": "1.0.0",
-    "description": "Design contract Sprint 1, not proof of implementation."
+    "description": "6.1 phát hành vé, QR HMAC, PDF vé; kiểm tra soát vé tại mục 6.2."
   },
   "servers": [
     {
@@ -235,6 +235,65 @@
           }
         }
       }
+    },
+    "/tickets/by-reservation/{id}": {
+      "get": {
+        "summary": "Danh sách vé của đơn thuộc tài khoản",
+        "operationId": "get__tickets__by_reservation__id_",
+        "x-required-role": "AUTHENTICATED",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Ticket"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -280,6 +339,23 @@
                 "type": "null"
               }
             ]
+          },
+          "movieTitle": {
+            "type": "string"
+          },
+          "cinemaName": {
+            "type": "string"
+          },
+          "roomName": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [

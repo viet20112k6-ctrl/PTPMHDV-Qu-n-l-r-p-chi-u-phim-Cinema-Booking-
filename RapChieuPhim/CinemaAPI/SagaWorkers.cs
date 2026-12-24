@@ -13,6 +13,7 @@ public sealed class SagaDispatcher(IServiceProvider provider,IConfiguration conf
    if(released is not null)await provider.GetRequiredService<ISeatLocks>().Release(released.ShowtimeId,released.Id,released.Items.Select(x=>x.SeatId).ToArray());
   }else if(service=="payment"&&e.Type=="booking.payment_rejected")await provider.GetRequiredService<IPaymentRepository>().HandleCompensation(e);
   else if(service=="payment"&&e.Type=="booking.confirmed")await provider.GetRequiredService<IPaymentRepository>().HandleConfirmed(e);
+  else if(service=="ticket"&&e.Type=="booking.confirmed")await provider.GetRequiredService<TicketIssuer>().Issue(e);
  }
  public static bool VerifySecret(string? expected,string? received){
   if(string.IsNullOrWhiteSpace(expected)||Encoding.UTF8.GetByteCount(expected)<32||expected.StartsWith("replace-",StringComparison.OrdinalIgnoreCase)||received is null)return false;
@@ -20,12 +21,12 @@ public sealed class SagaDispatcher(IServiceProvider provider,IConfiguration conf
  }
  public static void Configure(WebApplicationBuilder b,string service,bool requireDb){
   b.Services.AddSingleton<TestEventBuffer>();b.Services.AddSingleton<SagaDispatcher>();
-  if(!string.IsNullOrWhiteSpace(b.Configuration["Kafka:BootstrapServers"])&&!string.IsNullOrWhiteSpace(b.Configuration.GetConnectionString("ServiceDb"))&&!(b.Environment.IsDevelopment()&&!requireDb&&(b.Configuration.GetValue<bool>("Booking:UseMemoryForTests")||b.Configuration.GetValue<bool>("Payment:UseMemoryForTests")))){
+  if(!string.IsNullOrWhiteSpace(b.Configuration["Kafka:BootstrapServers"])&&!string.IsNullOrWhiteSpace(b.Configuration.GetConnectionString("ServiceDb"))&&!(b.Environment.IsDevelopment()&&!requireDb&&(b.Configuration.GetValue<bool>("Booking:UseMemoryForTests")||b.Configuration.GetValue<bool>("Payment:UseMemoryForTests")||b.Configuration.GetValue<bool>("Ticket:UseMemoryForTests")))){
    b.Services.AddHostedService<KafkaOutboxWorker>();b.Services.AddHostedService<KafkaSagaConsumer>();
   }
  }
  public static void MapTestBridge(WebApplication app,string service,bool requireDb){
-  var isMemory=service=="booking"?app.Configuration.GetValue<bool>("Booking:UseMemoryForTests"):app.Configuration.GetValue<bool>("Payment:UseMemoryForTests");
+  var isMemory=service=="booking"?app.Configuration.GetValue<bool>("Booking:UseMemoryForTests"):service=="payment"?app.Configuration.GetValue<bool>("Payment:UseMemoryForTests"):app.Configuration.GetValue<bool>("Ticket:UseMemoryForTests");
   if(!app.Environment.IsDevelopment()||requireDb||!isMemory||!app.Configuration.GetValue<bool>("Saga:UseTestBridge"))return;
   bool Allowed(HttpContext ctx)=>VerifySecret(app.Configuration["Secrets:SagaTestBridge"],ctx.Request.Headers["X-Saga-Test-Key"]);
   app.MapGet("/__test/events",(HttpContext ctx,TestEventBuffer events)=>Allowed(ctx)?Results.Ok(events.Snapshot()):Results.Unauthorized());
