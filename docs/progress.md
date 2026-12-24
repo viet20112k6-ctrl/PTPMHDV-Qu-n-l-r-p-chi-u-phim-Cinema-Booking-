@@ -29,7 +29,7 @@
 - [ ] **4.1 Giữ ghế tạm thời:** 85%: sơ đồ ghế thật, giữ đồng thời 1–8 ghế trong 10 phút bằng Redis Lua, kiểm tra cặp ghế đôi, khóa giá và lưu đơn/PostgreSQL, khóa chống lặp, kiểm tra chủ đơn, hủy giữ và nối giao diện. 123/123 kiểm thử HTTP (3.1–4.1) với kho bộ nhớ đạt; chưa kiểm thử Redis/PostgreSQL thật, hết hạn theo thời gian thực và thao tác trình duyệt.
 - [ ] **4.2 Chống đặt trùng ghế:** 85%: khóa chính ghế/suất và chỉ mục đơn đang giữ; kiểm tra phiên bản đơn khi hủy, tiến trình nền dọn đơn HELD hết hạn và ghi outbox booking.expired trong giao dịch. 126/126 HTTP (cạnh tranh hai người chỉ một thành công); lượt thử TTL 3 giây riêng 104/104 xác nhận worker tự nhả ghế. Chưa thử Redis/PostgreSQL thật và tải k6.
 - [ ] **4.3 Cập nhật ghế tức thời:** 90%: WebSocket qua Gateway, gửi snapshot ban đầu và trạng thái khi ghế đổi; giao diện tự cập nhật và kết nối lại. 132/132 kiểm tra qua Gateway đạt gồm handshake, HELD và AVAILABLE. Chưa thử hạ tầng thật và trình duyệt.
-- [ ] **4.4 Kiểm thử đồng thời:** 500 yêu cầu giữ cùng một ghế với k6; chỉ một yêu cầu thành công.
+- [ ] **4.4 Kiểm thử đồng thời:** 90%: k6 v2.4.0 500 VU, 500/500 kiểm tra đạt khi khởi tạo kết nối rồi gửi đồng thời: 1 giữ thành công, 499 xung đột, 0 lỗi bất ngờ; Gateway vẫn HTTP 200. Đã tối ưu tranh khóa trước khi gọi danh mục. Kết nối TCP lạnh đồng loạt còn bị từ chối trên Windows; chưa thử Redis/PostgreSQL thật.
 
 ## Giai đoạn 3 (tuần 5–6) — Thanh toán, phát hành, soát và hoàn/đổi vé
 

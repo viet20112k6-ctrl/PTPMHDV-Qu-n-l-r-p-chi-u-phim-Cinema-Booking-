@@ -16,6 +16,10 @@ if(service=="showtime")ShowtimeEndpoints.Configure(builder,requireDb);
 if(service=="booking")BookingEndpoints.Configure(builder,requireDb);
 var app=builder.Build();
 app.UseExceptionHandler(h=>h.Run(async ctx=>{var error=ctx.Features.Get<IExceptionHandlerFeature>()?.Error;var e=error as BusinessException; if(error is Npgsql.NpgsqlException)e=new BusinessException(503,"DATABASE_UNAVAILABLE","Cơ sở dữ liệu chưa sẵn sàng.");ctx.Response.StatusCode=e?.Status??500;await ctx.Response.WriteAsJsonAsync(new {status=ctx.Response.StatusCode,code=e?.Code??"SERVER_ERROR",title=e?.Message??"Internal service error",traceId=ctx.TraceIdentifier});}));
+app.Use(async (ctx,next)=>{
+ try{await next(ctx);}
+ catch(BusinessException e) when(!ctx.Response.HasStarted){ctx.Response.StatusCode=e.Status;await ctx.Response.WriteAsJsonAsync(new {status=e.Status,code=e.Code,title=e.Message,traceId=ctx.TraceIdentifier});}
+});
 app.MapGet("/health",async(ServiceHealthCheck check,CancellationToken ct)=>{var health=await check.GetAsync(service,requireDb,ct);return Results.Json(health,statusCode:health.Status=="DOWN"?503:200);});
 app.MapOpenApi();
 if(service=="auth")await AuthEndpoints.Map(app);
