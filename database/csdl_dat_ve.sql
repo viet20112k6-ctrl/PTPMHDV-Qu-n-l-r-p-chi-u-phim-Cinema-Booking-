@@ -3,7 +3,9 @@ CREATE TABLE IF NOT EXISTS don_dat_ve(ma uuid PRIMARY KEY DEFAULT gen_random_uui
  trang_thai text NOT NULL CHECK(trang_thai IN ('HELD','PENDING_PAYMENT','CONFIRMED','EXPIRED','CANCELLED','REFUND_PENDING','REFUNDED','EXCHANGE_PENDING','EXCHANGED')),
  kenh text NOT NULL CHECK(kenh IN ('ONLINE','COUNTER')),tong_tien numeric(12,0) NOT NULL CHECK(tong_tien>=0),
  tao_luc timestamptz NOT NULL DEFAULT now(),het_han_luc timestamptz NOT NULL,phien_ban integer NOT NULL DEFAULT 0,
- ma_don_goc uuid REFERENCES don_dat_ve(ma));
+ ma_don_goc uuid REFERENCES don_dat_ve(ma),ma_thanh_toan uuid);
+ALTER TABLE don_dat_ve ADD COLUMN IF NOT EXISTS ma_thanh_toan uuid;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_don_dat_ve_thanh_toan ON don_dat_ve(ma_thanh_toan) WHERE ma_thanh_toan IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS ux_mot_don_giu_truc_tuyen ON don_dat_ve(ma_nguoi_dung,ma_suat_chieu) WHERE kenh='ONLINE' AND trang_thai IN ('HELD','PENDING_PAYMENT');
 CREATE TABLE IF NOT EXISTS chi_tiet_dat_ve(ma uuid PRIMARY KEY DEFAULT gen_random_uuid(),ma_don_dat_ve uuid NOT NULL REFERENCES don_dat_ve(ma),
  ma_ghe uuid NOT NULL,ky_hieu text NOT NULL,gia_da_chot numeric(12,0) NOT NULL CHECK(gia_da_chot>=0),

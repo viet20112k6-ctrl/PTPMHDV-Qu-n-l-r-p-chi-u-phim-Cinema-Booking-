@@ -783,6 +783,17 @@
                 "lockedPrice"
               ]
             }
+          },
+          "paymentId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

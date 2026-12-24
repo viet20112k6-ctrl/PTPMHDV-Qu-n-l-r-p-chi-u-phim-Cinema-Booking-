@@ -12,19 +12,19 @@ public sealed class PaymentEndpoints(IPaymentRepository repo,IHttpClientFactory 
  }
  static Guid User(ClaimsPrincipal p)=>Guid.TryParse(p.FindFirstValue("sub"),out var id)?id:throw new BusinessException(401,"INVALID_TOKEN","JWT không hợp lệ.");
  static BusinessException Missing()=>new(404,"PAYMENT_NOT_FOUND","Không tìm thấy thanh toán của bạn.");
- async Task<Reservation> Booking(HttpContext ctx,Guid id){
-  try{using var request=new HttpRequestMessage(HttpMethod.Get,$"/api/v1/bookings/{id}");if(!AuthenticationHeaderValue.TryParse(ctx.Request.Headers.Authorization,out var auth))throw new BusinessException(401,"INVALID_TOKEN","Cần đăng nhập.");request.Headers.Authorization=auth;
-   using var result=await clients.CreateClient("booking").SendAsync(request);if(result.StatusCode==System.Net.HttpStatusCode.NotFound)throw new BusinessException(404,"BOOKING_NOT_FOUND","Không tìm thấy đơn của bạn.");if(!result.IsSuccessStatusCode)throw new BusinessException(503,"BOOKING_UNAVAILABLE","Dịch vụ đặt vé chưa sẵn sàng.");return await result.Content.ReadFromJsonAsync<Reservation>()??throw new BusinessException(503,"BOOKING_UNAVAILABLE","Không đọc được đơn.");
+ async Task<Reservation> Booking(HttpContext ctx,Guid id,Guid? payment=null){
+  try{using var request=new HttpRequestMessage(payment.HasValue?HttpMethod.Post:HttpMethod.Get,payment.HasValue?$"/internal/bookings/{id}/payment-start":$"/api/v1/bookings/{id}");if(!AuthenticationHeaderValue.TryParse(ctx.Request.Headers.Authorization,out var auth))throw new BusinessException(401,"INVALID_TOKEN","Cần đăng nhập.");request.Headers.Authorization=auth;if(payment.HasValue){var key=config["Secrets:InternalService"];if(!SagaDispatcher.VerifySecret(key,key))throw new BusinessException(503,"INTERNAL_KEY_NOT_CONFIGURED","Chưa cấu hình khóa nội bộ.");request.Headers.Add("X-Cinema-Internal",key!);request.Content=JsonContent.Create(new PaymentStart(payment.Value));}
+   using var result=await clients.CreateClient("booking").SendAsync(request);if(result.StatusCode==System.Net.HttpStatusCode.NotFound)throw new BusinessException(404,"BOOKING_NOT_FOUND","Không tìm thấy đơn của bạn.");if(result.StatusCode==System.Net.HttpStatusCode.Conflict)throw new BusinessException(409,"HOLD_EXPIRED","Đơn hết hạn hoặc đã chờ thanh toán.");if(!result.IsSuccessStatusCode)throw new BusinessException(503,"BOOKING_UNAVAILABLE","Dịch vụ đặt vé chưa sẵn sàng.");return await result.Content.ReadFromJsonAsync<Reservation>()??throw new BusinessException(503,"BOOKING_UNAVAILABLE","Không đọc được đơn.");
   }catch(HttpRequestException){throw new BusinessException(503,"BOOKING_UNAVAILABLE","Không kết nối được dịch vụ đặt vé.");}catch(TaskCanceledException){throw new BusinessException(503,"BOOKING_UNAVAILABLE","Dịch vụ đặt vé phản hồi quá chậm.");}
  }
- static void CheckHold(Reservation r){if(r.Status!="HELD"||r.ExpiresAt<=DateTimeOffset.UtcNow)throw new BusinessException(409,"HOLD_EXPIRED","Đơn không còn giữ ghế hợp lệ.");}
+ static void CheckHold(Reservation r){if(r.Status!="PENDING_PAYMENT"||r.ExpiresAt<=DateTimeOffset.UtcNow)throw new BusinessException(409,"HOLD_EXPIRED","Đơn không còn giữ ghế hợp lệ.");}
  async Task<Payment> Create(PaymentInput input,HttpContext ctx){
   var user=User(ctx.User);var key=ctx.Request.Headers["Idempotency-Key"].ToString();
   if(input.ReservationId==Guid.Empty||string.IsNullOrWhiteSpace(key)||key.Length>120||input.Method!="MOCK")throw new BusinessException(400,"INVALID_PAYMENT","Mục 5.1 chỉ hỗ trợ thanh toán MOCK, cần khóa chống lặp.");
   var prior=await repo.ByKey(user,key);
   if(prior is not null){if(prior.Payment.ReservationId!=input.ReservationId||prior.Payment.Method!=input.Method)throw new BusinessException(409,"IDEMPOTENCY_CONFLICT","Khóa chống lặp đã dùng cho đơn khác.");return prior.Payment;}
-  var r=await Booking(ctx,input.ReservationId);CheckHold(r);
-  var a=new PaymentAccount(new(Guid.NewGuid(),r.Id,r.Total,"MOCK","PENDING"),user,key,r.ExpiresAt);
+  var paymentId=new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"{user:N}|{key}")).AsSpan(0,16));var r=await Booking(ctx,input.ReservationId,paymentId);CheckHold(r);
+  var a=new PaymentAccount(new(paymentId,r.Id,r.Total,"MOCK","PENDING"),user,key,r.ExpiresAt);
   return (await repo.Create(a)).Payment;
  }
  async Task<PaymentAccount> Owned(Guid id,Guid user){var a=await repo.Find(id);return a is null||a.UserId!=user?throw Missing():a;}

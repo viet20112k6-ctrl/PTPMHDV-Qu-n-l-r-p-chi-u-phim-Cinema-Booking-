@@ -1,6 +1,8 @@
-param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment)
+param([switch]$RealDatabase,[switch]$IncludeMovies,[switch]$IncludeCinema,[switch]$IncludeShowtime,[switch]$IncludeBooking,[switch]$ShortHoldTest,[switch]$LoadTest,[string]$K6Exe="k6",[switch]$IncludePayment,[switch]$IncludeSaga,[switch]$SagaExpiryTest)
 $ErrorActionPreference='Stop'
-if($IncludePayment){$IncludeBooking=$true;if($ShortHoldTest){throw "Không dùng TTL ngắn kiểm thử thanh toán."}}
+if($SagaExpiryTest){if($RealDatabase){throw "Kiểm thử Saga hết hạn chỉ dùng kho thử bộ nhớ."};$IncludeSaga=$true;$ShortHoldTest=$true}
+if($IncludeSaga){$IncludePayment=$true}
+if($IncludePayment){$IncludeBooking=$true;if($ShortHoldTest -and !$SagaExpiryTest){throw "Không dùng TTL ngắn kiểm thử thanh toán."}}
 if($LoadTest){if($ShortHoldTest){throw "Không dùng TTL ngắn cho k6."};$IncludeBooking=$true}
 if($ShortHoldTest){if($RealDatabase){throw "Chế độ hết hạn ngắn chỉ dành cho bộ nhớ kiểm thử."};$IncludeBooking=$true}
 if($IncludeBooking){$IncludeShowtime=$true}
@@ -33,7 +35,7 @@ $env:ReverseProxy__Clusters__cinema__Destinations__default__Address="$cinema/"
 $env:ReverseProxy__Clusters__showtime__Destinations__default__Address="$showtime/"
 $env:Services__Movie="$movie/";$env:Services__Cinema="$cinema/";$env:Services__Showtime="$showtime/"
 $env:ReverseProxy__Clusters__booking__Destinations__default__Address="$booking/"
-$env:ReverseProxy__Clusters__payment__Destinations__default__Address="$payment/";$env:Services__Booking="$booking/";$env:Secrets__PaymentCallback=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
+$env:ReverseProxy__Clusters__payment__Destinations__default__Address="$payment/";$env:Services__Booking="$booking/";$env:Secrets__PaymentCallback=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Secrets__InternalService=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Secrets__SagaTestBridge=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48));$env:Saga__UseTestBridge=if($IncludeSaga -and !$RealDatabase){"true"}else{"false"}
 $procs=@();$passed=0
 function Start-App($folder,$dll,$url,$suffix=""){
  $dir=Join-Path $root "RapChieuPhim\$folder"
@@ -41,6 +43,9 @@ function Start-App($folder,$dll,$url,$suffix=""){
  $p=Start-Process dotnet -ArgumentList @("$dir\bin\Debug\net10.0\$dll") -WorkingDirectory $dir -WindowStyle Hidden -PassThru -RedirectStandardOutput "$PSScriptRoot\test-$folder$suffix.stdout.log" -RedirectStandardError "$PSScriptRoot\test-$folder$suffix.stderr.log"
  return $p
 }
+function Events($address,$type,$correlation){$response=Invoke-WebRequest "$address/__test/events" -Headers @{'X-Saga-Test-Key'=$env:Secrets__SagaTestBridge} -SkipHttpErrorCheck;if($response.StatusCode -ne 200){throw 'Không đọc được Outbox thử.'};return @($response.Content|ConvertFrom-Json|Where-Object {$_.type -eq $type -and $_.correlationId -eq $correlation})}
+function Deliver($address,$event){$r=Invoke-WebRequest "$address/__test/events/consume" -Method Post -ContentType 'application/json' -Headers @{'X-Saga-Test-Key'=$env:Secrets__SagaTestBridge} -Body (ConvertTo-Json $event -Depth 30 -Compress) -SkipHttpErrorCheck;if($r.StatusCode -ne 204){throw "Saga test dispatch failed $($r.StatusCode) $($r.Content)"};$script:passed++;Write-Host "PASS consume $($event.type) -> 204"}
+function Wait-Order($id,$token,$status){for($i=0;$i -lt 20;$i++){$r=Invoke-WebRequest "$gateway/api/v1/bookings/$id" -Headers @{Authorization="Bearer $token"} -SkipHttpErrorCheck;if($r.StatusCode -eq 200 -and ($r.Content|ConvertFrom-Json).status -eq $status){$script:passed++;Write-Host "PASS order -> $status";return};Start-Sleep -Milliseconds 500};throw "Order did not become $status"}
 function Wait-Ready($url){for($i=0;$i -lt 40;$i++){try{$r=Invoke-WebRequest $url -TimeoutSec 2 -SkipHttpErrorCheck;if($r.StatusCode -eq 200){return}}catch{};Start-Sleep -Milliseconds 500};throw "Không khởi động: $url"}
 function Call($method,$path,$expected,$body=$null,$token=$null,$base=$gateway,$idemKey=$null){
  $args=@{Uri="$base$path";Method=$method;SkipHttpErrorCheck=$true;TimeoutSec=15}
@@ -56,7 +61,7 @@ try{
  if($IncludeMovies){$env:Service__Name="movie";$env:Movie__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:MovieTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $movie ".movie";Wait-Ready "$movie/health"}
  if($IncludeCinema){$env:Service__Name="cinema";$env:Cinema__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:CinemaTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $cinema ".cinema";Wait-Ready "$cinema/health"}
  if($IncludeShowtime){$env:Service__Name="showtime";$env:Showtime__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:ShowtimeTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $showtime ".showtime";Wait-Ready "$showtime/health"}
- if($IncludeBooking){$env:Service__Name="booking";$env:Booking__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};$env:Booking__TestHoldSeconds=if($ShortHoldTest){"3"}else{"600"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:BookingTestConnectionString;$env:Redis__Connection=$env:BookingTestRedis};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $booking ".booking";Wait-Ready "$booking/health"}
+ if($IncludeBooking){$env:Service__Name="booking";$env:Booking__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};$env:Booking__TestHoldSeconds=if($SagaExpiryTest){"6"}elseif($ShortHoldTest){"3"}else{"600"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:BookingTestConnectionString;$env:Redis__Connection=$env:BookingTestRedis};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $booking ".booking";Wait-Ready "$booking/health"}
  if($IncludePayment){$env:Service__Name="payment";$env:Payment__UseMemoryForTests=if($RealDatabase){"false"}else{"true"};if($RealDatabase){$env:ConnectionStrings__ServiceDb=$env:PaymentTestConnectionString};$procs+=Start-App 'CinemaAPI' 'Clime.dll' $payment ".payment";Wait-Ready "$payment/health"}
  $procs+=Start-App 'RapChieuPhim' 'RapChieuPhim.dll' $front
  $procs+=Start-App 'Gateway' 'Gateway.dll' $gateway
@@ -278,7 +283,7 @@ try{
   }finally{$ws.Dispose()}
   Call GET '/booking.js' 200|Out-Null
  }
- if($ShortHoldTest){
+ if($ShortHoldTest -and !$SagaExpiryTest){
   $path="/api/v1/showtimes/$($bookable.id)/seat-map";$map=Call GET $path 200
   $seat=($map|Where-Object type -eq 'STANDARD'|Select-Object -First 1).seatId
   $holdInput=@{showtimeId=$bookable.id;seatIds=@($seat);channel='ONLINE'}
@@ -313,7 +318,7 @@ try{
    $script:passed++;Write-Host 'PASS k6 500 requests: exactly 1 hold / 499 conflicts and no unexpected errors'
   }finally{if(Test-Path -LiteralPath $tokenFile){Remove-Item -LiteralPath $tokenFile -Force}}
  }
- if($IncludePayment){
+ if($IncludePayment -and !$SagaExpiryTest){
   $seatId=$standard[0].seatId;$h=@{showtimeId=$bookable.id;seatIds=@($seatId);channel='ONLINE'}
   $held=Call POST '/api/v1/bookings/hold' 200 $h $s.accessToken $gateway 'payment-hold'
   $pay=@{reservationId=$held.id;method='MOCK'}
@@ -331,6 +336,13 @@ try{
   $failed=Call POST "/api/v1/payments/$($payment1.id)/mock-complete" 200 @{success=$false} $s.accessToken
   if($failed.status -ne 'FAILED'){throw 'Kết quả thất bại sai.'}
   Call POST "/api/v1/payments/$($payment1.id)/mock-complete" 409 @{success=$true} $s.accessToken|Out-Null
+  if($IncludeSaga){
+   if(!$RealDatabase){$event=@(Events $payment 'payment.failed' $held.id);if($event.Count -ne 1){throw 'Thiếu hoặc trùng payment.failed.'};Deliver $booking $event[0];Deliver $booking $event[0]}
+   Wait-Order $held.id $s.accessToken 'CANCELLED'
+   $map=Call GET "/api/v1/showtimes/$($bookable.id)/seat-map" 200;if(($map|Where-Object seatId -eq $seatId).status -ne 'AVAILABLE'){throw 'Saga chưa nhả ghế khi thanh toán lỗi.'}
+  }
+  $held2=Call POST '/api/v1/bookings/hold' 200 @{showtimeId=$next.id;seatIds=@($seatId);channel='ONLINE'} $s.accessToken $gateway 'payment-hold2'
+  $pay=@{reservationId=$held2.id;method='MOCK'}
   $payment2=Call POST '/api/v1/payments' 200 $pay $s.accessToken $gateway 'payment-retry'
   $cb=@{paymentId=$payment2.id;callbackId='cb-'+$tag;success=$true;signature=('0'*64)}
   Call POST '/api/v1/payments/callback' 401 $cb|Out-Null
@@ -340,11 +352,31 @@ try{
   $dup=Call POST '/api/v1/payments/callback' 200 $cb;if($dup.id -ne $paid.id -or $dup.status -ne 'SUCCESS'){throw 'Callback lặp xử lý sai.'}
   Call GET "/api/v1/payments/$($paid.id)" 200 $null $s.accessToken|Out-Null
   Call POST '/api/v1/payments' 409 $pay $s.accessToken $gateway 'payment-after-success'|Out-Null
-  $still=Call GET "/api/v1/bookings/$($held.id)" 200 $null $s.accessToken
-  if($still.status -ne 'HELD'){throw '5.1 không được tự xác nhận đơn trước Saga.'}
-  Call DELETE "/api/v1/bookings/$($held.id)/hold" 204 $null $s.accessToken|Out-Null
-  Call POST '/api/v1/payments' 409 $pay $s.accessToken $gateway 'payment-cancelled'|Out-Null
+  if($IncludeSaga){
+   if(!$RealDatabase){$event=@(Events $payment 'payment.succeeded' $held2.id);if($event.Count -ne 1){throw 'Thiếu hoặc trùng payment.succeeded.'};Deliver $booking $event[0];Deliver $booking $event[0];if(@(Events $booking 'booking.confirmed' $held2.id).Count -ne 1){throw 'Sự kiện booking.confirmed bị lặp.'}}
+   Wait-Order $held2.id $s.accessToken 'CONFIRMED'
+   $map=Call GET "/api/v1/showtimes/$($next.id)/seat-map" 200;if(($map|Where-Object seatId -eq $seatId).status -ne 'SOLD'){throw 'Ghế đã xác nhận chưa chuyển SOLD.'}
+   Call DELETE "/api/v1/bookings/$($held2.id)/hold" 409 $null $s.accessToken|Out-Null
+  }else{
+   $still=Call GET "/api/v1/bookings/$($held2.id)" 200 $null $s.accessToken
+   if($still.status -ne 'PENDING_PAYMENT'){throw 'Đơn phải chờ Saga xác nhận.'}
+  }
  }
+ if($SagaExpiryTest){
+  $map=Call GET "/api/v1/showtimes/$($bookable.id)/seat-map" 200;$seat=($map|Where-Object type -eq 'STANDARD'|Select-Object -First 1).seatId
+  $held=Call POST '/api/v1/bookings/hold' 200 @{showtimeId=$bookable.id;seatIds=@($seat);channel='ONLINE'} $s.accessToken $gateway 'saga-expiry-hold'
+  $payment1=Call POST '/api/v1/payments' 200 @{reservationId=$held.id;method='MOCK'} $s.accessToken $gateway 'saga-expiry-payment'
+  $paid=Call POST "/api/v1/payments/$($payment1.id)/mock-complete" 200 @{success=$true} $s.accessToken
+  if($paid.status -ne 'SUCCESS'){throw 'Thanh toán thử chưa thành công trước hết hạn.'}
+  Start-Sleep -Seconds 8
+  Wait-Order $held.id $s.accessToken 'EXPIRED'
+  $e=@(Events $payment 'payment.succeeded' $held.id);if($e.Count -ne 1){throw 'Thiếu payment.succeeded.'};Deliver $booking $e[0];Deliver $booking $e[0]
+  $comp=@(Events $booking 'booking.payment_rejected' $held.id);if($comp.Count -ne 1){throw 'Thiếu hoặc trùng bù trừ.'};Deliver $payment $comp[0];Deliver $payment $comp[0]
+  $p=Call GET "/api/v1/payments/$($paid.id)" 200 $null $s.accessToken;if($p.status -ne 'REFUNDED'){throw 'Không bù trừ thanh toán mô phỏng.'}
+  if(@(Events $payment 'payment.refunded' $held.id).Count -ne 1){throw 'Sự kiện hoàn bị lặp.'}
+  $map=Call GET "/api/v1/showtimes/$($bookable.id)/seat-map" 200;if(($map|Where-Object seatId -eq $seat).status -ne 'AVAILABLE'){throw 'Ghế hết hạn chưa trống.'}
+ }
+
  Write-Host "PASSED $passed HTTP checks. Storage: $(if($RealDatabase){'isolated PostgreSQL'}else{'test memory only'})."
 }finally{
  foreach($p in $procs){if(!$p.HasExited){Stop-Process -Id $p.Id -ErrorAction SilentlyContinue}}

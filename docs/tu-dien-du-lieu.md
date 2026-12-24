@@ -93,7 +93,7 @@ Tất cả tên cơ sở dữ liệu, bảng, cột và chỉ mục dùng tiến
 
 | Bảng | Tên cột tiếng Việt (theo thứ tự trong SQL) |
 |---|---|
-| `don_dat_ve` | `ma`, `ma_nguoi_dung`, `ma_suat_chieu`, `trang_thai`, `kenh`, `tong_tien`, `tao_luc`, `het_han_luc`, `phien_ban`, `ma_don_goc` |
+| `don_dat_ve` | `ma`, `ma_nguoi_dung`, `ma_suat_chieu`, `trang_thai`, `kenh`, `tong_tien`, `tao_luc`, `het_han_luc`, `phien_ban`, `ma_don_goc`, `ma_thanh_toan` |
 | `chi_tiet_dat_ve` | `ma`, `ma_don_dat_ve`, `ma_ghe`, `ky_hieu`, `gia_da_chot` |
 | `giu_ghe_hieu_luc` | `ma_suat_chieu`, `ma_ghe`, `ma_don_dat_ve`, `trang_thai`, `het_han_luc` |
 | `chinh_sach_hoan_ve` | `ma`, `so_gio_hoan_toan_bo`, `so_gio_hoan_mot_phan`, `phan_tram_hoan_mot_phan`, `phi_doi_ve` |

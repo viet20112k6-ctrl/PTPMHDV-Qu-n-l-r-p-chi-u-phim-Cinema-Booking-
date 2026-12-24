@@ -16,7 +16,7 @@ public sealed class BookingCatalog(IHttpClientFactory factory) {
  public Task<Quote[]> Prices(Guid id)=>Get<Quote[]>("showtime",$"/api/v1/showtimes/{id}/price");
  public async Task<Auditorium> Room(Guid id)=>(await Get<Auditorium[]>("cinema","/api/v1/auditoriums")).FirstOrDefault(r=>r.Id==id&&r.Active)??throw new BusinessException(409,"ROOM_CLOSED","Phòng đã ngừng hoạt động.");
 }
-public sealed class BookingEndpoints(IBookingRepository repo,ISeatLocks locks,BookingCatalog catalog,BookingTiming timing){
+public sealed class BookingEndpoints(IBookingRepository repo,ISeatLocks locks,BookingCatalog catalog,BookingTiming timing,IConfiguration config){
  TimeSpan HoldTime=>timing.HoldTime;
  public static void Configure(WebApplicationBuilder b,bool requireDb){
   AuthEndpoints.ConfigureJwt(b);b.Services.AddHttpClient("showtime",c=>{c.BaseAddress=new Uri(b.Configuration["Services:Showtime"]??"http://localhost:5104/");c.Timeout=TimeSpan.FromSeconds(5);});
@@ -104,7 +104,9 @@ public sealed class BookingEndpoints(IBookingRepository repo,ISeatLocks locks,Bo
   g.MapPost("/hold",async(HoldInput i,HttpContext ctx,BookingEndpoints b)=>Results.Ok(await b.Hold(i,ctx.Request.Headers["Idempotency-Key"].ToString(),ctx.User)));
   g.MapGet("/me",async(ClaimsPrincipal p,BookingEndpoints b)=>Results.Ok(await b.List(User(p))));
   g.MapGet("/{id:guid}",async(Guid id,ClaimsPrincipal p,BookingEndpoints b)=>Results.Ok(await b.Find(User(p),id)));
+  app.MapPost("/internal/bookings/{id:guid}/payment-start",async(Guid id,PaymentStart i,HttpContext ctx,BookingEndpoints b)=>Results.Ok(await b.StartPayment(id,i.PaymentId,ctx))).RequireAuthorization();
   g.MapDelete("/{id:guid}/hold",async(Guid id,ClaimsPrincipal p,BookingEndpoints b)=>{await b.Cancel(User(p),id);return Results.NoContent();});
  }
+ async Task<Reservation> StartPayment(Guid id,Guid payment,HttpContext ctx){if(!SagaDispatcher.VerifySecret(config["Secrets:InternalService"],ctx.Request.Headers["X-Cinema-Internal"]))throw new BusinessException(403,"FORBIDDEN","Yêu cầu nội bộ không hợp lệ.");if(payment==Guid.Empty)throw Invalid();await repo.Expire();return await repo.StartPayment(User(ctx.User),id,payment);}
  async Task<IReadOnlyList<Reservation>> List(Guid user){await repo.Expire();return await repo.List(user);}
 }

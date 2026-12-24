@@ -9,11 +9,12 @@ public interface IBookingRepository {
  Task<Reservation> Hold(Reservation reservation,string channel,string key,string hash);
  Task<IReadOnlyList<Reservation>> List(Guid user);Task<Reservation?> Find(Guid user,Guid id);
  Task<Reservation> Cancel(Guid user,Guid id);
+ Task<Reservation> StartPayment(Guid user,Guid id,Guid payment);Task<Reservation?> HandlePayment(EventEnvelope e);
 }
 public sealed class BookingRepository(PostgresDatabase db):IBookingRepository {
- const string Fields="ma AS Id,ma_nguoi_dung AS UserId,ma_suat_chieu AS ShowtimeId,trang_thai AS Status,tong_tien AS Total,het_han_luc AS ExpiresAt,phien_ban AS Version";
- record Row(Guid Id,Guid UserId,Guid ShowtimeId,string Status,decimal Total,DateTime ExpiresAt,int Version){
-  public Reservation ToReservation(BookingItem[] items)=>new(Id,UserId,ShowtimeId,Status,Total,new DateTimeOffset(DateTime.SpecifyKind(ExpiresAt,DateTimeKind.Utc)),Version,items);
+ const string Fields="ma AS Id,ma_nguoi_dung AS UserId,ma_suat_chieu AS ShowtimeId,trang_thai AS Status,tong_tien AS Total,het_han_luc AS ExpiresAt,phien_ban AS Version,ma_thanh_toan AS PaymentId";
+ record Row(Guid Id,Guid UserId,Guid ShowtimeId,string Status,decimal Total,DateTime ExpiresAt,int Version,Guid? PaymentId){
+  public Reservation ToReservation(BookingItem[] items)=>new(Id,UserId,ShowtimeId,Status,Total,new DateTimeOffset(DateTime.SpecifyKind(ExpiresAt,DateTimeKind.Utc)),Version,items,PaymentId);
  }
  record IdempotencyRow(string Hash,Guid Result);
  async Task<NpgsqlConnection> Open()=>db.Configured?await db.OpenAsync():throw new BusinessException(503,"DATABASE_NOT_CONFIGURED","Chưa cấu hình cơ sở dữ liệu đặt vé.");
@@ -23,12 +24,12 @@ public sealed class BookingRepository(PostgresDatabase db):IBookingRepository {
  }
  public async Task<int> Expire(){
   await using var c=await Open();await using var tx=await c.BeginTransactionAsync();
-  var expired=(await c.QueryAsync<Row>($"UPDATE don_dat_ve SET trang_thai='EXPIRED',phien_ban=phien_ban+1 WHERE trang_thai='HELD' AND het_han_luc<=now() RETURNING {Fields}",transaction:tx)).ToArray();
+  var expired=(await c.QueryAsync<Row>($"UPDATE don_dat_ve SET trang_thai='EXPIRED',phien_ban=phien_ban+1 WHERE trang_thai IN ('HELD','PENDING_PAYMENT') AND het_han_luc<=now() RETURNING {Fields}",transaction:tx)).ToArray();
   foreach(var row in expired){
    var r=await Read(c,row,tx);
    await c.ExecuteAsync("DELETE FROM giu_ghe_hieu_luc WHERE ma_don_dat_ve=@Id AND trang_thai='HELD'",new{r.Id},tx);
    var payload=JsonSerializer.Serialize(new{reservationId=r.Id,showtimeId=r.ShowtimeId,seatIds=r.Items.Select(i=>i.SeatId),status=r.Status,expiresAt=r.ExpiresAt});
-   await c.ExecuteAsync("INSERT INTO su_kien_cho_gui(ma_su_kien,ma_doi_tuong,loai_su_kien,phien_ban,noi_dung,ma_tuong_quan) VALUES(@eventId,@Id,'booking.expired',@version,CAST(@payload AS jsonb),@Id)",new{eventId=Guid.NewGuid(),r.Id,version=r.Version+1,payload},tx);
+   await c.ExecuteAsync("INSERT INTO su_kien_cho_gui(ma_su_kien,ma_doi_tuong,loai_su_kien,phien_ban,noi_dung,ma_tuong_quan) VALUES(@eventId,@Id,'booking.expired',@version,CAST(@payload AS jsonb),@Id)",new{eventId=Guid.NewGuid(),r.Id,version=1,payload},tx);
   }
   await tx.CommitAsync();return expired.Length;
  }
@@ -62,22 +63,68 @@ public sealed class BookingRepository(PostgresDatabase db):IBookingRepository {
   await c.ExecuteAsync("DELETE FROM giu_ghe_hieu_luc WHERE ma_don_dat_ve=@id AND trang_thai='HELD'",new{id},tx);
   var result=await Read(c,row,tx);await tx.CommitAsync();return result;
  }
+ public async Task<Reservation> StartPayment(Guid user,Guid id,Guid payment){
+  await using var c=await Open();await using var tx=await c.BeginTransactionAsync();
+  var row=await c.QuerySingleOrDefaultAsync<Row>($"SELECT {Fields} FROM don_dat_ve WHERE ma=@id AND ma_nguoi_dung=@user FOR UPDATE",new{id,user},tx)??throw Missing();
+  if(row.Status=="PENDING_PAYMENT"&&row.PaymentId==payment&&row.ExpiresAt>DateTime.UtcNow){var old=await Read(c,row,tx);await tx.CommitAsync();return old;}
+  if(row.Status!="HELD"||row.ExpiresAt<=DateTime.UtcNow)throw new BusinessException(409,"HOLD_EXPIRED","Đơn không còn giữ ghế hợp lệ hoặc đang chờ thanh toán.");
+  row=await c.QuerySingleAsync<Row>($"UPDATE don_dat_ve SET trang_thai='PENDING_PAYMENT',ma_thanh_toan=@payment,phien_ban=phien_ban+1 WHERE ma=@id RETURNING {Fields}",new{id,payment},tx);
+  var r=await Read(c,row,tx);await tx.CommitAsync();return r;
+ }
+ public async Task<Reservation?> HandlePayment(EventEnvelope e){
+  var p=SagaEvents.PaymentResult(e);
+  await using var c=await Open();await using var tx=await c.BeginTransactionAsync();
+  if(!await SagaOutbox.ClaimInbox(c,tx,e.EventId)){await tx.CommitAsync();return null;}
+  var row=await c.QuerySingleOrDefaultAsync<Row>($"SELECT {Fields} FROM don_dat_ve WHERE ma=@ReservationId FOR UPDATE",p,tx);
+  var success=e.Type=="payment.succeeded";Reservation? released=null;
+  if(row is not null&&row.Status=="CONFIRMED"&&row.PaymentId==p.PaymentId){await tx.CommitAsync();return null;}
+  var eligible=row is not null&&row.Status=="PENDING_PAYMENT"&&row.PaymentId==p.PaymentId&&row.Total==p.Amount;
+  if(success&&eligible&&row!.ExpiresAt>DateTime.UtcNow){
+   var r=await Read(c,row,tx);
+   var active=await c.ExecuteScalarAsync<long>("SELECT count(*) FROM giu_ghe_hieu_luc WHERE ma_don_dat_ve=@Id AND trang_thai='HELD' AND het_han_luc>now()",new{r.Id},tx);
+   if(active==r.Items.Length&&active>0){
+    await c.ExecuteAsync("UPDATE don_dat_ve SET trang_thai='CONFIRMED',phien_ban=phien_ban+1 WHERE ma=@Id",r,tx);
+    await c.ExecuteAsync("UPDATE giu_ghe_hieu_luc SET trang_thai='SOLD',het_han_luc=NULL WHERE ma_don_dat_ve=@Id AND trang_thai='HELD'",r,tx);
+    await SagaOutbox.Write(c,tx,SagaEvents.Create("booking.confirmed",r.Id,r.Id,new{reservationId=r.Id,r.UserId,r.ShowtimeId,r.Items,r.Total,p.PaymentId}));await tx.CommitAsync();return null;
+   }
+  }
+  if(eligible){
+   var r=await Read(c,row!,tx);var status=row!.ExpiresAt<=DateTime.UtcNow?"EXPIRED":"CANCELLED";
+   await c.ExecuteAsync("UPDATE don_dat_ve SET trang_thai=@status,phien_ban=phien_ban+1 WHERE ma=@Id",new{r.Id,status},tx);
+   await c.ExecuteAsync("DELETE FROM giu_ghe_hieu_luc WHERE ma_don_dat_ve=@Id AND trang_thai='HELD'",r,tx);
+   released=r with{Status=status,Version=r.Version+1};await SagaOutbox.Write(c,tx,SagaEvents.Create(status=="EXPIRED"?"booking.expired":"booking.cancelled",r.Id,r.Id,new{reservationId=r.Id,r.ShowtimeId,seatIds=r.Items.Select(x=>x.SeatId),status,r.ExpiresAt}));
+  }
+  if(success)await SagaOutbox.Write(c,tx,SagaEvents.Create("booking.payment_rejected",p.ReservationId,p.ReservationId,new CompensationEvent(p.PaymentId,p.ReservationId,p.Amount,"Đơn hết hạn, sai phiên hoặc không còn đủ ghế.")));
+  await tx.CommitAsync();return released;
+ }
  internal static BusinessException Missing()=>new(404,"BOOKING_NOT_FOUND","Không tìm thấy đơn của bạn.");
  internal static BusinessException Unavailable()=>new(409,"SEAT_UNAVAILABLE","Ghế không còn trống hoặc bạn đã có đơn giữ trực tuyến.");
  internal static BusinessException ConflictingKey()=>new(409,"IDEMPOTENCY_CONFLICT","Khóa chống lặp đã dùng cho yêu cầu khác.");
 }
-public sealed class TestBookingRepository:IBookingRepository {
- readonly object sync=new();readonly Dictionary<Guid,(Reservation R,string Channel)> bookings=new();readonly Dictionary<(Guid,string),(string Hash,Guid Id)> idem=new();
- int ExpireLocked(){int count=0;foreach(var p in bookings.ToArray())if(p.Value.R.Status=="HELD"&&p.Value.R.ExpiresAt<=DateTimeOffset.UtcNow){bookings[p.Key]=(p.Value.R with{Status="EXPIRED",Version=p.Value.R.Version+1},p.Value.Channel);count++;}return count;}
+public sealed class TestBookingRepository(TestEventBuffer events):IBookingRepository {
+ readonly object sync=new();readonly Dictionary<Guid,(Reservation R,string Channel)> bookings=new();readonly Dictionary<(Guid,string),(string Hash,Guid Id)> idem=new();readonly HashSet<Guid> inbox=[];
+ int ExpireLocked(){int count=0;foreach(var p in bookings.ToArray())if((p.Value.R.Status is "HELD" or "PENDING_PAYMENT")&&p.Value.R.ExpiresAt<=DateTimeOffset.UtcNow){bookings[p.Key]=(p.Value.R with{Status="EXPIRED",Version=p.Value.R.Version+1},p.Value.Channel);var r=p.Value.R;events.Add(SagaEvents.Create("booking.expired",r.Id,r.Id,new{reservationId=r.Id,r.ShowtimeId,seatIds=r.Items.Select(x=>x.SeatId),status="EXPIRED",r.ExpiresAt}));count++;}return count;}
  public Task<int> Expire(){lock(sync)return Task.FromResult(ExpireLocked());}
- public Task<IReadOnlyList<ActiveSeat>> Active(Guid show){lock(sync){ExpireLocked();return Task.FromResult<IReadOnlyList<ActiveSeat>>(bookings.Values.Where(b=>b.R.ShowtimeId==show&&b.R.Status=="HELD").SelectMany(b=>b.R.Items.Select(i=>new ActiveSeat(i.SeatId,"HELD"))).ToArray());}}
+ public Task<IReadOnlyList<ActiveSeat>> Active(Guid show){lock(sync){ExpireLocked();return Task.FromResult<IReadOnlyList<ActiveSeat>>(bookings.Values.Where(b=>b.R.ShowtimeId==show&&(b.R.Status is "HELD" or "PENDING_PAYMENT" or "CONFIRMED")).SelectMany(b=>b.R.Items.Select(i=>new ActiveSeat(i.SeatId,b.R.Status=="CONFIRMED"?"SOLD":"HELD"))).ToArray());}}
  Reservation? Existing(Guid user,string key,string hash){if(!idem.TryGetValue((user,key),out var k))return null;if(k.Hash!=hash)throw BookingRepository.ConflictingKey();return bookings[k.Id].R;}
  public Task<Reservation?> Idempotent(Guid user,string key,string hash){lock(sync){ExpireLocked();return Task.FromResult(Existing(user,key,hash));}}
  public Task<Reservation> Hold(Reservation r,string channel,string key,string hash){lock(sync){ExpireLocked();var prior=Existing(r.UserId,key,hash);if(prior is not null)return Task.FromResult(prior);
-  if(bookings.Values.Any(b=>b.R.ShowtimeId==r.ShowtimeId&&b.R.Status=="HELD"&&(b.R.Items.Any(i=>r.Items.Any(x=>x.SeatId==i.SeatId))||(channel=="ONLINE"&&b.Channel=="ONLINE"&&b.R.UserId==r.UserId))))throw BookingRepository.Unavailable();
-  bookings.Add(r.Id,(r,channel));idem.Add((r.UserId,key),(hash,r.Id));return Task.FromResult(r);
+  if(bookings.Values.Any(b=>b.R.ShowtimeId==r.ShowtimeId&&(b.R.Status is "HELD" or "PENDING_PAYMENT" or "CONFIRMED")&&(b.R.Items.Any(i=>r.Items.Any(x=>x.SeatId==i.SeatId))||(b.R.Status!="CONFIRMED"&&channel=="ONLINE"&&b.Channel=="ONLINE"&&b.R.UserId==r.UserId))))throw BookingRepository.Unavailable();
+  bookings.Add(r.Id,(r,channel));idem.Add((r.UserId,key),(hash,r.Id));events.Add(SagaEvents.Create("booking.held",r.Id,r.Id,new{reservationId=r.Id,r.ShowtimeId,seatIds=r.Items.Select(x=>x.SeatId),r.Status,r.ExpiresAt}));return Task.FromResult(r);
  }}
  public Task<IReadOnlyList<Reservation>> List(Guid user){lock(sync){ExpireLocked();return Task.FromResult<IReadOnlyList<Reservation>>(bookings.Values.Where(x=>x.R.UserId==user).Select(x=>x.R).ToArray());}}
  public Task<Reservation?> Find(Guid user,Guid id){lock(sync){ExpireLocked();return Task.FromResult(bookings.TryGetValue(id,out var x)&&x.R.UserId==user?x.R:null);}}
  public Task<Reservation> Cancel(Guid user,Guid id){lock(sync){ExpireLocked();if(!bookings.TryGetValue(id,out var x)||x.R.UserId!=user)throw BookingRepository.Missing();if(x.R.Status is "CANCELLED" or "EXPIRED")return Task.FromResult(x.R);if(x.R.Status!="HELD")throw new BusinessException(409,"CANNOT_CANCEL","Chỉ hủy đơn đang giữ ghế.");var r=x.R with{Status="CANCELLED",Version=x.R.Version+1};bookings[id]=(r,x.Channel);return Task.FromResult(r);}}
+ public Task<Reservation> StartPayment(Guid user,Guid id,Guid payment){lock(sync){ExpireLocked();if(!bookings.TryGetValue(id,out var b)||b.R.UserId!=user)throw BookingRepository.Missing();if(b.R.Status=="PENDING_PAYMENT"&&b.R.PaymentId==payment)return Task.FromResult(b.R);if(b.R.Status!="HELD")throw new BusinessException(409,"HOLD_EXPIRED","Đơn không còn giữ ghế hợp lệ hoặc đang chờ thanh toán.");var r=b.R with{Status="PENDING_PAYMENT",PaymentId=payment,Version=b.R.Version+1};bookings[id]=(r,b.Channel);return Task.FromResult(r);}}
+ public Task<Reservation?> HandlePayment(EventEnvelope e){var p=SagaEvents.PaymentResult(e);lock(sync){ExpireLocked();if(!inbox.Add(e.EventId))return Task.FromResult<Reservation?>(null);var success=e.Type=="payment.succeeded";Reservation? released=null;
+  if(bookings.TryGetValue(p.ReservationId,out var b)){
+   var r=b.R;if(r.Status=="CONFIRMED"&&r.PaymentId==p.PaymentId)return Task.FromResult<Reservation?>(null);
+   if(r.Status=="PENDING_PAYMENT"&&r.PaymentId==p.PaymentId&&r.Total==p.Amount){
+    var status=success&&r.ExpiresAt>DateTimeOffset.UtcNow?"CONFIRMED":r.ExpiresAt<=DateTimeOffset.UtcNow?"EXPIRED":"CANCELLED";
+    bookings[r.Id]=(r with{Status=status,Version=r.Version+1},b.Channel);
+    if(status=="CONFIRMED"){events.Add(SagaEvents.Create("booking.confirmed",r.Id,r.Id,new{reservationId=r.Id,r.UserId,r.ShowtimeId,r.Items,r.Total,p.PaymentId}));return Task.FromResult<Reservation?>(null);}
+    released=r with{Status=status,Version=r.Version+1};events.Add(SagaEvents.Create(status=="EXPIRED"?"booking.expired":"booking.cancelled",r.Id,r.Id,new{reservationId=r.Id,r.ShowtimeId,seatIds=r.Items.Select(i=>i.SeatId),status,r.ExpiresAt}));
+   }
+  }
+  if(success)events.Add(SagaEvents.Create("booking.payment_rejected",p.ReservationId,p.ReservationId,new CompensationEvent(p.PaymentId,p.ReservationId,p.Amount,"Đơn không còn giữ hợp lệ.")));return Task.FromResult(released);}}
 }
